@@ -1,0 +1,63 @@
+# Gradle / Android build output
+.gradle/
+.kotlin/
+build/
+*/build/
+**/build/
+.externalNativeBuild/
+.cxx/
+*.iml
+
+# Local toolchains and machine-specific Android SDK paths
+.toolchain/
+local.properties
+
+# IDE / OS files
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Android Studio captures and test reports
+captures/
+*.hprof
+app/src/test/resources/*.p12
+
+# Local signing material. Generate it locally; never commit private keys.
+signing/*
+!signing/README.md
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pk8
+*.cer
+*.crt
+*.der
+*.key
+
+# Downloaded APKs and generated release artifacts
+*.apk
+*.apks
+*.aab
+*.xapk
+*.apkm
+*.idsig
+
+# Logs and temporary verification output
+*.log
+logs/
+tmp/
+temp/
+*.trace
+__pycache__/
+*.pyc
+*.sha256
+
+# Release metadata that may be generated locally
+release/
+releases/
+output-metadata.json

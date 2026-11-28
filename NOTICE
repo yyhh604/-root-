@@ -1,0 +1,83 @@
+MultiSpace 多空间
+Copyright (c) 2026 yyhh604
+MultiSpace 原作者：yyhh604
+
+MultiSpace 项目原创部分及 yyhh604 的原创修改采用 MultiSpace Non-Commercial
+License 1.0 / MultiSpace 非商业许可 1.0。禁止商业收费、广告和付费服务，允许用户自愿、
+无回报的赞赏，并要求在修改版或复刻版的 README、NOTICE、发布页、应用公告/关于页面及
+源代码中保留上述署名。
+完整条款见 LICENSE，完整修改文件清单见 MODIFIED_FILES.md。
+
+This NOTICE is informational. The project license and the licenses of included
+third-party components govern their respective materials.
+
+BlackBox / NewBlackbox
+Imported local baseline:
+https://github.com/ALEX5402/NewBlackbox
+Commit 89b59836c66f173756a4ae258cf379a957649820
+BlackBox project attribution: Copyright 2022 BlackBox
+Historical upstream context: https://github.com/FBlackbox/BlackBox
+Licensed under the Apache License, Version 2.0.
+See licenses/Apache-2.0.txt.
+The project includes modifications by MultiSpace contributors (yyhh604).
+The original authors do not endorse these modifications.
+See MODIFICATIONS.md and MODIFIED_FILES.md.
+
+BlackReflection
+Copyright 2022 Milk
+Licensed under the Apache License, Version 2.0.
+Upstream: https://github.com/CodingGay/BlackReflection
+See licenses/BlackReflection-NOTICE.txt and licenses/Apache-2.0.txt.
+
+Dobby
+Prebuilt static libraries for arm64-v8a and armeabi-v7a are included under
+engine/blackbox/src/main/cpp/Dobby/.
+Licensed under the Apache License, Version 2.0.
+Upstream: https://github.com/jmpews/Dobby
+See licenses/Apache-2.0.txt.
+The exact original revisions are not recorded in this repository.
+
+xDL
+Source files are included under engine/blackbox/src/main/cpp/xdl/.
+Copyright (c) 2020-2024 HexHacking Team
+Licensed under the MIT License. See licenses/xDL-LICENSE.txt.
+Upstream: https://github.com/hexhacking/xDL
+The exact original revision is not recorded in this repository.
+
+FreeReflection
+Resolved as the com.github.tiann:FreeReflection:3.2.2 dependency.
+Copyright (c) 2018 weishu
+Licensed under the MIT License. See licenses/FreeReflection-LICENSE.txt.
+Upstream: https://github.com/tiann/FreeReflection
+
+toml4j
+Resolved as the com.moandjiezana.toml:toml4j:0.7.2 dependency.
+Copyright (c) 2013-2015 Moandji Ezana
+Licensed under the MIT License. See licenses/toml4j-LICENSE.txt.
+Upstream: https://github.com/mwanji/toml4j
+
+Android Open Source Project
+Selected AIDL interface files originate from Android Open Source Project
+sources and retain their Apache-2.0 headers under
+engine/blackbox/src/main/aidl/.
+See licenses/Apache-2.0.txt.
+
+Bundled DEX asset
+The bundled empty.jar contains DEX classes corresponding to the local
+android/app/ActivityThread.java compatibility stub and related sources in
+engine/blackbox/src/main/java/. It is used for virtual-container DEX
+fallback. The unused upstream junit.jar runtime asset and its incomplete
+license copy have been removed by MultiSpace contributors.
+
+Modifications for MultiSpace include Android 16/API 36 build updates,
+main-user shell packaging, ordered Split APK payload loading, asynchronous
+virtual-service startup, payload cache receipts, launcher recovery,
+main-thread safety changes, automated tests, disabling default remote log
+upload, removal of the unused bundled JUnit runtime, and replacement of an
+embedded universal clone-signing key with per-installation AndroidKeyStore
+signing. Exact changed, added, and removed files are listed in
+MODIFIED_FILES.md.
+
+Other Maven dependencies retain their respective upstream licenses. See
+THIRD_PARTY.md. The MultiSpace Non-Commercial License does not replace or
+restrict the licenses of third-party components.

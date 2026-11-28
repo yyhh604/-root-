@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.qodercn.multispace.clonehost'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.qodercn.multispace.clonehost'
+        minSdk 26
+        targetSdk 28
+        versionCode 9
+        versionName '9.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+        disable 'UnusedResources', 'RestrictedApi'
+    }
+}
+
+dependencies {
+    implementation project(':blackbox')
+    testImplementation 'junit:junit:4.13.2'
+}

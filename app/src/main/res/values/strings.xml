@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">木易多开</string>
+    <string name="watermark_non_commercial">禁止商用/收费</string>
+    <string name="version_label">v1.5.18</string>
+    <string name="quota_format">%1$d / %2$d</string>
+    <string name="app_count_format">%1$d 个可启动应用</string>
+    <string name="software_announcement">版本：v1.5.18\n系统支持：Android 8.0–16（API 26–36），重点适配 Android 13–16 Root 系统。\n虚拟内核：MSK-1.5.0（BlackBox 定制版）。\n兼容提示：Android 16 与部分第三方加固仍需真机验证，可能闪退，请先备份数据。\n\nMultiSpace 原作者：yyhh604\n许可：非商业，禁止收费、广告和付费服务；允许自愿、无回报的赞赏。修改或复刻须保留署名及 MODIFIED_FILES.md。第三方许可见 APK 内 assets/legal/。</string>
+</resources>

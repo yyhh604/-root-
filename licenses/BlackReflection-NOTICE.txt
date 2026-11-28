@@ -1,0 +1,11 @@
+BlackReflection
+Copyright 2022 Milk
+Licensed under the Apache License, Version 2.0.
+
+Upstream: https://github.com/CodingGay/BlackReflection
+
+The project-local engine/black-reflection/ source is derived from the
+upstream BlackReflection project. Its build.gradle.kts has been modified for
+this repository. See MODIFIED_FILES.md, MODIFICATIONS.md, and the Apache-2.0
+text in licenses/Apache-2.0.txt. MultiSpace-original modifications are subject
+to the root LICENSE; the upstream component remains under Apache-2.0.

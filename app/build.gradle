@@ -1,0 +1,120 @@
+plugins {
+    id 'com.android.application'
+}
+
+def cloneHostTemplateDirectory = layout.buildDirectory.dir('generated/cloneHostAssets')
+def testSigningDirectory = layout.buildDirectory.dir('generated/testSigning')
+def legalAssetsDirectory = layout.buildDirectory.dir('generated/openSourceAssets')
+
+// Test-only material is generated outside the source tree. Production clone
+// signing keys are created per installation in AndroidKeyStore, never here.
+tasks.register('prepareTestSigning') {
+    outputs.upToDateWhen { false }
+    doLast {
+        def output = testSigningDirectory.get().file('clone_signing.p12').asFile
+        output.parentFile.mkdirs()
+        if (output.isFile()) return
+        def javaHome = new File(System.getProperty('java.home'))
+        def keytool = new File(javaHome, 'bin/keytool.exe').isFile()
+                ? new File(javaHome, 'bin/keytool.exe')
+                : new File(javaHome, 'bin/keytool')
+        exec {
+            commandLine keytool.absolutePath, '-genkeypair', '-noprompt',
+                    '-alias', 'multispace_clone',
+                    '-keyalg', 'RSA', '-keysize', '2048', '-sigalg', 'SHA256withRSA',
+                    '-storepass', 'multispace-clone-2026',
+                    '-keypass', 'multispace-clone-2026',
+                    '-storetype', 'PKCS12', '-validity', '10000',
+                    '-dname', 'CN=MultiSpace Test Clone, O=MultiSpace, C=CN',
+                    '-keystore', output.absolutePath
+        }
+    }
+}
+
+tasks.register('copyCloneHostTemplate', Copy) {
+    dependsOn ':clonehost:assembleRelease'
+    from('../clonehost/build/outputs/apk/release') {
+        include '*.apk'
+        rename { 'clonehost-template.apk' }
+    }
+    into cloneHostTemplateDirectory
+}
+
+tasks.register('copyOpenSourceNotices', Copy) {
+    from(rootProject.file('LICENSE')) {
+        rename { 'LICENSE.txt' }
+        into 'legal'
+    }
+    from(rootProject.file('NOTICE')) {
+        rename { 'NOTICE.txt' }
+        into 'legal'
+    }
+    from(rootProject.file('THIRD_PARTY.md')) {
+        into 'legal'
+    }
+    from(rootProject.file('MODIFICATIONS.md')) {
+        into 'legal'
+    }
+    from(rootProject.file('MODIFIED_FILES.md')) {
+        into 'legal'
+    }
+    from(rootProject.fileTree('licenses') {
+        include '*.txt'
+    }) {
+        into 'legal/licenses'
+    }
+    into legalAssetsDirectory
+}
+
+android {
+    namespace 'com.qodercn.multispace'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        applicationId 'com.qodercn.multispace'
+        minSdk 26
+        targetSdk 36
+        versionCode 31
+        versionName '1.5.18'
+    }
+
+    sourceSets.main.assets.srcDir cloneHostTemplateDirectory
+    sourceSets.main.assets.srcDir legalAssetsDirectory
+    sourceSets.test.resources.srcDir testSigningDirectory
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
+
+    lint {
+        // AAPT2 requires the v26 qualifier for adaptive-icon XML.
+        disable 'ObsoleteSdkInt'
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn copyCloneHostTemplate, copyOpenSourceNotices
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn prepareTestSigning
+}
+
+dependencies {
+    implementation 'com.android.tools.build:apksig:8.9.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

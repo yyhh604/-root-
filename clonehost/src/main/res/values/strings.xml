@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clone_host_name">分身</string>
+    <string name="clone_host_description">主用户可见的空壳分身，使用 BlackBox 虚拟运行内核。</string>
+</resources>

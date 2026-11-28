@@ -1,0 +1,27 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        maven { url 'https://www.jitpack.io' }
+    }
+}
+
+rootProject.name = "MultiSpaceWorkshop"
+include ':app'
+include ':clonehost'
+include ':blackbox'
+include ':black-reflection'
+include ':blackbox-compiler'
+
+project(':blackbox').projectDir = file('engine/blackbox')
+project(':black-reflection').projectDir = file('engine/black-reflection')
+project(':blackbox-compiler').projectDir = file('engine/blackbox-compiler')
