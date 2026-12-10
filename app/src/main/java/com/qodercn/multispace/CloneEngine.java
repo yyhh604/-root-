@@ -25,7 +25,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 final class CloneEngine {
-    static final int SHELL_HOST_VERSION_CODE = 8;
+    static final int SHELL_HOST_VERSION_CODE = 12;
 
     interface Progress {
         void update(String message, int percent);
@@ -40,7 +40,8 @@ final class CloneEngine {
     }
 
     CloneRegistry.Record create(String sourcePackage, String sourceLabel, Progress progress) throws Exception {
-        progress.update("正在检查 Root 与分身限额", 4);
+        progress.update("正在检查安装权限与分身限额", 4);
+        ensureInstallCapability();
         reconcile();
 
         ApplicationInfo sourceInfo = context.getPackageManager().getApplicationInfo(sourcePackage, 0);
@@ -55,7 +56,7 @@ final class CloneEngine {
 
         progress.update("正在预留分身编号", 10);
         CloneRegistry.Record record = registry.reserve(sourcePackage, sourceLabel,
-                RootManager::isInstalled);
+                this::isPackageInstalled);
         String cloneLabel = sourceLabel + " · 分身 " + record.id;
         record.label = cloneLabel;
         File workDirectory = new File(context.getCacheDir(),
@@ -101,13 +102,14 @@ final class CloneEngine {
 
             progress.update("正在通过系统安装器安装", 74);
             boolean bypassLowTargetSdkBlock = Build.VERSION.SDK_INT >= 34 && sourceInfo.targetSdkVersion < 23;
-            RootManager.Result result = RootManager.install(signedApks, bypassLowTargetSdkBlock);
+            RootManager.Result result = installApks(signedApks, bypassLowTargetSdkBlock);
             if (!result.isSuccess()) {
                 throw new Exception("系统安装失败：\n" + RootManager.cleanError(result.output));
             }
 
             progress.update("正在核验桌面组件与安装状态", 90);
-            if (!RootManager.isInstalled(record.clonePackage)) {
+            if (installationStateOf(record.clonePackage, 0)
+                    != RootManager.InstallationState.PRESENT) {
                 throw new Exception("安装命令返回成功，但系统中未找到分身");
             }
             registry.markActive(record.id, cloneLabel);
@@ -124,8 +126,8 @@ final class CloneEngine {
 
     CloneRegistry.Record createShell(String sourcePackage, String sourceLabel, Progress progress)
             throws Exception {
-        progress.update("正在检查 Root 与主用户空壳分身", 4);
-        RootManager.requireRoot();
+        progress.update("正在检查安装权限与主用户空壳分身", 4);
+        ensureInstallCapability();
         reconcile();
 
         ApplicationInfo sourceInfo = context.getPackageManager().getApplicationInfo(sourcePackage, 0);
@@ -171,7 +173,7 @@ final class CloneEngine {
 
         progress.update("正在预留主用户分身编号", 10);
         CloneRegistry.Record record = registry.reserveShell(sourcePackage, sourceLabel,
-                RootManager::isInstalled);
+                this::isPackageInstalled);
         String cloneLabel = sourceLabel + " · 分身 " + record.id;
         record.label = cloneLabel;
         File workDirectory = new File(context.getCacheDir(),
@@ -184,7 +186,7 @@ final class CloneEngine {
         try {
             String marker = CloneInventory.SHELL_MARKER_PREFIX + sourcePackage + "|" + record.id;
             progress.update("正在修改宿主包名与分身信息", 22);
-            byte[] patchedManifest = BinaryXml.patch(templateManifest, templatePackage,
+            byte[] patchedManifest = BinaryXml.patchShell(templateManifest, templatePackage,
                     record.clonePackage, cloneLabel, marker);
             Map<String, File> assets = shellPayloadAssets(sourceApks);
 
@@ -204,20 +206,20 @@ final class CloneEngine {
             }
 
             progress.update("正在安装到主用户", 78);
-            RootManager.Result installed = RootManager.install(
+            RootManager.Result installed = installApks(
                     java.util.Collections.singletonList(signed), false);
             if (!installed.isSuccess()) {
                 throw new Exception("主用户安装失败：\n" + RootManager.cleanError(installed.output));
             }
-            RootManager.InstallationState state = RootManager.installationState(record.clonePackage, 0);
+            RootManager.InstallationState state = installationStateOf(record.clonePackage, 0);
             if (state != RootManager.InstallationState.PRESENT) {
                 throw new Exception(state == RootManager.InstallationState.UNKNOWN
                         ? "无法确认空壳分身的安装状态"
                         : "安装命令返回成功，但主用户中未找到空壳分身");
             }
-            String launcher = RootManager.resolveLauncher(record.clonePackage, 0);
+            String launcher = launcherComponentOf(record.clonePackage, 0);
             if (launcher == null) throw new Exception("空壳分身缺少桌面启动组件");
-            RootManager.grantShellStorageAccess(record.clonePackage);
+            grantStorageAccess(record.clonePackage);
             registry.markActive(record.id, cloneLabel);
             progress.update("主用户空壳分身安装完成", 100);
             return record;
@@ -234,8 +236,8 @@ final class CloneEngine {
         if (!CloneRegistry.MODE_SHELL.equals(record.mode)) {
             throw new Exception("只有主用户空壳分身支持更新内核");
         }
-        progress.update("正在检查 Root 与原应用", 4);
-        RootManager.requireRoot();
+        progress.update("正在检查安装权限与原应用", 4);
+        ensureInstallCapability();
         ApplicationInfo sourceInfo = context.getPackageManager().getApplicationInfo(record.sourcePackage, 0);
         List<File> sourceApks = sourceApks(sourceInfo);
         Signature[] expectedSignatures = null;
@@ -284,7 +286,7 @@ final class CloneEngine {
         try {
             String marker = CloneInventory.SHELL_MARKER_PREFIX + record.sourcePackage + "|" + record.id;
             progress.update("正在更新宿主内核与分身信息", 20);
-            byte[] patchedManifest = BinaryXml.patch(templateManifest, templatePackage,
+            byte[] patchedManifest = BinaryXml.patchShell(templateManifest, templatePackage,
                     record.clonePackage, cloneLabel, marker);
             Map<String, File> assets = shellPayloadAssets(sourceApks);
             File unsigned = new File(workDirectory, "unsigned.apk");
@@ -300,17 +302,17 @@ final class CloneEngine {
                 throw new Exception("更新包名核验失败");
             }
             progress.update("正在原位更新空壳分身", 80);
-            RootManager.Result installed = RootManager.install(
+            RootManager.Result installed = installApks(
                     java.util.Collections.singletonList(signed), false);
             if (!installed.isSuccess()) {
                 throw new Exception("空壳更新失败：" + RootManager.cleanError(installed.output));
             }
-            if (RootManager.installationState(record.clonePackage, 0)
+            if (installationStateOf(record.clonePackage, 0)
                     != RootManager.InstallationState.PRESENT) {
                 throw new Exception("更新命令返回成功，但未找到空壳分身");
             }
-            RootManager.resolveLauncher(record.clonePackage, 0);
-            RootManager.grantShellStorageAccess(record.clonePackage);
+            launcherComponentOf(record.clonePackage, 0);
+            grantStorageAccess(record.clonePackage);
             registry.markActive(record.id, cloneLabel);
             record.label = cloneLabel;
             record.status = CloneRegistry.ACTIVE;
@@ -323,7 +325,11 @@ final class CloneEngine {
 
     CloneRegistry.Record createSystemClone(String sourcePackage, String sourceLabel, Progress progress)
             throws Exception {
-        progress.update("正在检查 Root 与系统分身限额", 4);
+        progress.update("正在检查系统分身权限与限额", 4);
+        if (!RootManager.isRootAvailable()) {
+            throw new Exception("系统分身（工作资料 / 第二用户）需要 Root 权限。"
+                    + "当前设备未 Root，请改用“主用户空壳分身”。");
+        }
         RootManager.requireRoot();
         reconcile();
         RootManager.InstallationState sourceState = RootManager.installationState(sourcePackage, 0);
@@ -464,13 +470,15 @@ final class CloneEngine {
             registry.markUninstalled(record.id);
             return;
         }
-        RootManager.InstallationState before = RootManager.installationState(record.clonePackage, 0);
+        RootManager.InstallationState before = installationStateOf(record.clonePackage, 0);
         if (before == RootManager.InstallationState.ABSENT) {
             registry.markUninstalled(record.clonePackage);
             return;
         }
-        RootManager.Result result = RootManager.uninstall(record.clonePackage);
-        RootManager.InstallationState after = RootManager.installationState(record.clonePackage, 0);
+        RootManager.Result result = RootManager.isRootAvailable()
+                ? RootManager.uninstall(record.clonePackage)
+                : PackageInstallerBridge.uninstall(context, record.clonePackage);
+        RootManager.InstallationState after = installationStateOf(record.clonePackage, 0);
         if (after == RootManager.InstallationState.ABSENT) {
             registry.markUninstalled(record.clonePackage);
             return;
@@ -550,18 +558,21 @@ final class CloneEngine {
     }
 
     void reconcile() throws Exception {
-        RootManager.requireRoot();
-        for (CloneRegistry.Record record : registry.snapshot()) {
-            if (record.isSystem() && record.userId <= 0
-                    && record.systemUser != null && !record.systemUser.isEmpty()
-                    && (CloneRegistry.PREPARING.equals(record.status)
-                    || CloneRegistry.ORPHANED.equals(record.status))) {
-                int userId = RootManager.findUserIdByName(record.systemUser);
-                if (userId > 0) registry.setSystemUser(record.id, userId, record.mode);
+        boolean root = RootManager.isRootAvailable();
+        if (root) {
+            for (CloneRegistry.Record record : registry.snapshot()) {
+                if (record.isSystem() && record.userId <= 0
+                        && record.systemUser != null && !record.systemUser.isEmpty()
+                        && (CloneRegistry.PREPARING.equals(record.status)
+                        || CloneRegistry.ORPHANED.equals(record.status))) {
+                    int userId = RootManager.findUserIdByName(record.systemUser);
+                    if (userId > 0) registry.setSystemUser(record.id, userId, record.mode);
+                }
             }
         }
         registry.reconcile(record -> {
             if (CloneRegistry.ORPHANED.equals(record.status)) {
+                if (!root) throw new IOException("无 Root 时无法确认系统分身状态");
                 return record.userId > 0
                         ? RootManager.userExists(record.userId)
                         : RootManager.findUserIdByName(record.systemUser) > 0;
@@ -574,6 +585,7 @@ final class CloneEngine {
                     return false;
                 }
             }
+            if (!root) throw new IOException("无 Root 时无法确认系统分身状态");
             RootManager.InstallationState state =
                     RootManager.installationState(record.sourcePackage, record.userId);
             if (state == RootManager.InstallationState.UNKNOWN) {
@@ -581,12 +593,88 @@ final class CloneEngine {
             }
             return state == RootManager.InstallationState.PRESENT;
         });
-        discoverRootInstalled();
+        if (root) discoverRootInstalled();
         discoverInstalled();
     }
 
     private static String message(Exception error) {
         return error.getMessage() == null ? error.toString() : error.getMessage();
+    }
+
+    /**
+     * Root gives silent installs; without Root every clone goes through the system
+     * installer, so the manager must be allowed to request package installs.
+     */
+    private void ensureInstallCapability() throws Exception {
+        if (RootManager.isRootAvailable()) return;
+        if (!PackageInstallerBridge.isAvailable(context)) {
+            throw new Exception("当前系统既没有 Root，也不支持应用安装会话，无法创建分身。");
+        }
+        if (!PackageInstallerBridge.canRequestInstalls(context)) {
+            throw new Exception("请先在“设置 → 应用 → 木易多开 → 安装未知应用”中允许安装，"
+                    + "再回到这里重新创建分身。");
+        }
+    }
+
+    private RootManager.Result installApks(List<File> apks, boolean bypassLowTargetSdkBlock)
+            throws Exception {
+        if (RootManager.isRootAvailable()) {
+            return RootManager.install(apks, bypassLowTargetSdkBlock);
+        }
+        return PackageInstallerBridge.install(context, apks);
+    }
+
+    private RootManager.InstallationState installationStateOf(String packageName, int userId) {
+        if (RootManager.isRootAvailable() && userId > 0) {
+            try {
+                return RootManager.installationState(packageName, userId);
+            } catch (Exception error) {
+                return RootManager.InstallationState.UNKNOWN;
+            }
+        }
+        if (userId > 0) return RootManager.InstallationState.UNKNOWN;
+        // PackageManager caches may lag a little right after an install commit.
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                context.getPackageManager().getPackageInfo(packageName, 0);
+                return RootManager.InstallationState.PRESENT;
+            } catch (PackageManager.NameNotFoundException absent) {
+                if (attempt == 3) return RootManager.InstallationState.ABSENT;
+                sleepQuietly(250L);
+            } catch (RuntimeException error) {
+                return RootManager.InstallationState.UNKNOWN;
+            }
+        }
+        return RootManager.InstallationState.UNKNOWN;
+    }
+
+    private boolean isPackageInstalled(String packageName) {
+        return installationStateOf(packageName, 0) != RootManager.InstallationState.ABSENT;
+    }
+
+    private String launcherComponentOf(String packageName, int userId) throws Exception {
+        if (RootManager.isRootAvailable() && userId > 0) {
+            return RootManager.resolveLauncher(packageName, userId);
+        }
+        Intent launch = context.getPackageManager().getLaunchIntentForPackage(packageName);
+        if (launch == null || launch.getComponent() == null) {
+            throw new Exception("用户 " + userId + " 中未找到可启动的桌面组件");
+        }
+        return launch.getComponent().flattenToShortString();
+    }
+
+    private void grantStorageAccess(String packageName) {
+        // Without Root the user grants "所有文件访问" manually from system settings.
+        if (!RootManager.isRootAvailable()) return;
+        RootManager.grantShellStorageAccess(packageName);
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static String systemUserName(String sourceLabel, int id) {

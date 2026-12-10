@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,6 +58,119 @@ final class RootManager {
     }
 
     private RootManager() { }
+
+    /** Cached result of a bounded Root probe; refreshed by invalidateRootCache(). */
+    private static volatile Boolean rootAvailable;
+
+    /**
+     * Bounded Root probe used to choose between silent installation (Root) and the
+     * system installer dialog (no Root). Never blocks longer than the timeout.
+     */
+    static boolean isRootAvailable() {
+        Boolean cached = rootAvailable;
+        if (cached != null) return cached;
+        // Never block the UI thread on a Root prompt; the background refresh fills the cache.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return false;
+        boolean detected = probeRoot(6_000L);
+        rootAvailable = detected;
+        return detected;
+    }
+
+    static void invalidateRootCache() {
+        rootAvailable = null;
+    }
+
+    /** Outcome of an explicit, user initiated Root request. */
+    static final class RootRequest {
+        enum State { GRANTED, DENIED, NO_SUPERUSER }
+
+        final State state;
+        final String detail;
+
+        RootRequest(State state, String detail) {
+            this.state = state;
+            this.detail = detail;
+        }
+
+        boolean isGranted() {
+            return state == State.GRANTED;
+        }
+    }
+
+    /**
+     * Asks the superuser manager (Magisk, KernelSU, APatch) for permission. The first
+     * call raises its prompt; a recorded grant answers immediately. Blocking, so call
+     * it off the main thread with a timeout generous enough for a human to tap.
+     */
+    static RootRequest requestRoot(long timeoutMillis) {
+        Process process = null;
+        try {
+            process = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
+            if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) {
+                return new RootRequest(RootRequest.State.DENIED,
+                        "等待授权超时。请解锁屏幕后重新点击“获取 Root 权限”，"
+                                + "并在超级用户弹窗中点击“允许”。");
+            }
+            StringBuilder output = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null && output.length() < 4096) {
+                    output.append(line).append('\n');
+                }
+            }
+            String text = output.toString();
+            if (text.contains("uid=0")) {
+                rootAvailable = Boolean.TRUE;
+                return new RootRequest(RootRequest.State.GRANTED, text.trim());
+            }
+            String lower = text.toLowerCase(Locale.ROOT);
+            if (lower.contains("not allowed") || lower.contains("denied")
+                    || lower.contains("permission")) {
+                rootAvailable = Boolean.FALSE;
+                return new RootRequest(RootRequest.State.DENIED,
+                        "超级用户管理器拒绝了本次请求：" + cleanError(text));
+            }
+            rootAvailable = Boolean.FALSE;
+            return new RootRequest(RootRequest.State.DENIED,
+                    "没有拿到 Root 身份：" + cleanError(text));
+        } catch (Exception error) {
+            rootAvailable = Boolean.FALSE;
+            // No su binary at all: the device simply is not rooted, which is a normal state.
+            boolean missing = error instanceof java.io.IOException;
+            return new RootRequest(missing ? RootRequest.State.NO_SUPERUSER : RootRequest.State.DENIED,
+                    missing ? "当前设备没有 su 命令，也没有安装面具一类的超级用户管理器。"
+                            : "申请失败：" + error);
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
+
+    private static boolean probeRoot(long timeoutMillis) {
+        Process process = null;
+        try {
+            process = new ProcessBuilder("su").redirectErrorStream(true).start();
+            try (OutputStreamWriter writer = new OutputStreamWriter(
+                    process.getOutputStream(), StandardCharsets.UTF_8)) {
+                writer.write("id\nexit\n");
+                writer.flush();
+            }
+            if (!process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) return false;
+            StringBuilder output = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    process.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null && output.length() < 4096) {
+                    output.append(line);
+                }
+            }
+            return output.toString().contains("uid=0");
+        } catch (Exception error) {
+            return false;
+        } finally {
+            if (process != null) process.destroy();
+        }
+    }
 
     static Result run(String command) throws IOException, InterruptedException {
         return run(command, 32_768);

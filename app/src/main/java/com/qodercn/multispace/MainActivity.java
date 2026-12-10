@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private static final int PICK_APP_REQUEST = 100;
     private static final int STORAGE_PERMISSION_REQUEST = 101;
     private static final int ALL_FILES_ACCESS_REQUEST = 102;
+    private static final int UNKNOWN_SOURCES_REQUEST = 103;
     private static final int CREATE_SHELL = 0;
     private static final int CREATE_SYSTEM = 1;
     private static final int CREATE_APK = 2;
@@ -131,14 +132,17 @@ public class MainActivity extends Activity {
         dot.setLayoutParams(dotParams);
         rootDot = dot;
         statusCard.addView(dot);
-        rootStatus = text("正在检测 Root 权限…", 14, R.color.text, true);
+        rootStatus = text("正在检测运行环境…", 14, R.color.text, true);
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         statusParams.rightMargin = Ui.dp(this, 8);
         rootStatus.setLayoutParams(statusParams);
         statusCard.addView(rootStatus);
         android.widget.Button rootRetry = Ui.button(this, "重新检测", false, false);
         rootRetry.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        rootRetry.setOnClickListener(v -> refresh());
+        rootRetry.setOnClickListener(v -> {
+            RootManager.invalidateRootCache();
+            refresh();
+        });
         statusCard.addView(rootRetry);
         clonePage.addView(statusCard);
 
@@ -252,13 +256,19 @@ public class MainActivity extends Activity {
         LinearLayout aboutCard = Ui.card(this);
         aboutCard.addView(text("关于木易多开", 17, R.color.text, true));
         TextView version = text(getString(R.string.version_label)
-                + " · MSK-1.5.0（BlackBox 定制版）", 13, R.color.muted, false);
+                + " · MSK-1.6.1（BlackBox 定制版）", 13, R.color.muted, false);
         LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         versionParams.topMargin = Ui.dp(this, 8);
         version.setLayoutParams(versionParams);
         aboutCard.addView(version);
-        TextView info = text("主用户空壳分身：原 APK 不修改、不重签名，内嵌在独立宿主中运行；宿主包名和进程可被主用户软件看到。LSPosed 模块需选择空壳分身，若模块只按原包名匹配则不会自动生效。系统分身保留原身份但不被主用户枚举；APK 分身使用新签名，可能影响支付与签名校验。", 13, R.color.muted, false);
+        TextView info = text("木易多开是一个 Android 多开管理器，上限 50 个分身，提供四种方式：\n"
+                + "· 主用户空壳分身：原 APK 不修改、不重签名，内嵌在独立宿主中运行，桌面和 LSPosed 都能看到宿主包；\n"
+                + "· APK 分身：改为新包名和新签名，作为普通应用独立安装，运行速度为原生；\n"
+                + "· 工作资料 / 系统多用户分身：保留原包名与签名，但需要 Root。\n\n"
+                + "两种运行模式都完整可用：已 Root 时通过 su 静默安装分身，创建和更新都是一步到位；未 Root 时自动改用系统安装器，"
+                + "每个分身需要在系统弹窗里确认一次，其余功能不受影响。设置页的“获取 Root 权限”会主动向面具一类的超级用户管理器发起授权请求。\n\n"
+                + "空壳分身跑在虚拟内核里，重 dex 的应用（如抖音）会受执行方式和刷新率限制，追求原生流畅度可用 APK 分身或系统自带的应用双开。", 13, R.color.muted, false);
         info.setLineSpacing(Ui.dp(this, 3), 1);
         LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -268,7 +278,14 @@ public class MainActivity extends Activity {
         content.addView(aboutCard);
 
         LinearLayout actionCard = Ui.card(this);
+        android.widget.Button rootButton = Ui.button(this, "获取 Root 权限", false, false);
+        rootButton.setOnClickListener(v -> confirmRootRequest());
+        actionCard.addView(rootButton);
         android.widget.Button announcementButton = Ui.button(this, "查看软件公告", false, false);
+        LinearLayout.LayoutParams announcementParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        announcementParams.topMargin = Ui.dp(this, 10);
+        announcementButton.setLayoutParams(announcementParams);
         announcementButton.setOnClickListener(v -> showAnnouncement());
         actionCard.addView(announcementButton);
         android.widget.Button permissionButton = Ui.button(this, "系统权限设置", false, false);
@@ -376,6 +393,99 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void confirmRootRequest() {
+        if (busy) return;
+        new AlertDialog.Builder(this)
+                .setTitle("获取 Root 权限")
+                .setMessage("将向超级用户管理器（面具 Magisk / KernelSU / APatch）发起授权请求，"
+                        + "请在随后弹出的对话框里点“允许”。\n\n"
+                        + "授权后管理器会改用 su 静默安装分身，不再逐个弹系统安装确认。\n"
+                        + "没有 Root 也能正常使用：未授权时会自动退回系统安装器模式。")
+                .setPositiveButton("开始申请", (dialog, which) -> performRootRequest())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void performRootRequest() {
+        final ProgressDialog progress = new ProgressDialog(this);
+        progress.setTitle("正在申请 Root 权限");
+        progress.setMessage("请在超级用户弹窗中点“允许”…");
+        progress.setCancelable(true);
+        progress.setOnCancelListener(dialog ->
+                setRootState(false, "未 Root · 系统安装器确认安装"));
+        progress.show();
+        setRootState(false, "正在申请 Root 权限…");
+        executor.execute(() -> {
+            RootManager.invalidateRootCache();
+            RootManager.RootRequest result = RootManager.requestRoot(60_000L);
+            ui(() -> {
+                progress.dismiss();
+                if (isFinishing()) return;
+                if (result.isGranted()) {
+                    rootReady = true;
+                    setRootState(true, "Root 已连接 · 静默安装");
+                    new AlertDialog.Builder(this)
+                            .setTitle("已获得 Root 权限")
+                            .setMessage("超级用户管理器已授权，之后创建和更新分身都会静默完成。\n\n"
+                                    + result.detail)
+                            .setPositiveButton("知道了", (dialog, which) -> refresh())
+                            .show();
+                    refresh();
+                } else {
+                    setRootState(false, "未 Root · 系统安装器确认安装");
+                    showRootFailure(result);
+                }
+            });
+        });
+    }
+
+    private void showRootFailure(RootManager.RootRequest result) {
+        StringBuilder message = new StringBuilder(result.detail).append("\n\n");
+        if (result.state == RootManager.RootRequest.State.NO_SUPERUSER) {
+            message.append("这台设备没有 Root，也没有装面具一类的超级用户管理器。"
+                    + "未 Root 模式可以正常创建和使用分身，只是安装时需要点一次系统确认弹窗。"
+                    + "若想启用 Root，请先用 Magisk / KernelSU 给设备刷入 Root 再回来点这个按钮。");
+        } else {
+            message.append("可以这样处理：\n"
+                    + "1. 打开面具 / KernelSU，进入“超级用户”列表；\n"
+                    + "2. 找到“木易多开”，把授权改成“允许”；\n"
+                    + "3. 回到本页重新点“获取 Root 权限”。");
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("未获得 Root 权限")
+                .setMessage(message.toString())
+                .setNegativeButton("关闭", null);
+        if (openSuperuserManager(false)) {
+            builder.setPositiveButton("打开超级用户管理器",
+                    (dialog, which) -> openSuperuserManager(true));
+        }
+        builder.show();
+    }
+
+    /** Returns whether a known superuser manager is installed, optionally opening it. */
+    private boolean openSuperuserManager(boolean launch) {
+        String[] candidates = { "com.topjohnwu.magisk", "me.weishu.kernelsu",
+                "me.bmax.apatch", "com.kingroot.kinguser", "eu.chainfire.supersu" };
+        for (String candidate : candidates) {
+            Intent intent = getPackageManager().getLaunchIntentForPackage(candidate);
+            if (intent == null) continue;
+            if (launch) {
+                try {
+                    startActivity(intent);
+                    Toast.makeText(this, "请在超级用户列表里允许“木易多开”",
+                            Toast.LENGTH_LONG).show();
+                } catch (Exception error) {
+                    Toast.makeText(this, "无法打开超级用户管理器", Toast.LENGTH_SHORT).show();
+                }
+            }
+            return true;
+        }
+        if (launch) {
+            Toast.makeText(this, "没有找到面具一类的超级用户管理器", Toast.LENGTH_SHORT).show();
+        }
+        return false;
+    }
+
     private void showAnnouncementIfNeeded() {
         if (isFinishing()) return;
         String version = getString(R.string.version_label);
@@ -447,28 +557,63 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void maybePromptInstallPermission() {
+        if (isFinishing() || isDestroyed()) return;
+        if (PackageInstallerBridge.canRequestInstalls(this)) return;
+        android.content.SharedPreferences preferences =
+                getSharedPreferences("installer", MODE_PRIVATE);
+        if (preferences.getBoolean("prompted", false)) return;
+        preferences.edit().putBoolean("prompted", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("需要允许安装应用")
+                .setMessage("未检测到 Root，分身将通过系统安装器逐个安装。请允许“木易多开”安装未知应用；"
+                        + "之后每创建一个分身，系统都会弹出一次安装确认。")
+                .setPositiveButton("去授权", (dialog, which) -> openUnknownSourcesSettings())
+                .setNegativeButton("稍后", null)
+                .show();
+    }
+
+    private void openUnknownSourcesSettings() {
+        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getPackageName()));
+        try {
+            startActivityForResult(intent, UNKNOWN_SOURCES_REQUEST);
+            return;
+        } catch (ActivityNotFoundException ignored) {
+            // Fall through to the global security settings page.
+        }
+        try {
+            startActivityForResult(new Intent(Settings.ACTION_SECURITY_SETTINGS),
+                    UNKNOWN_SOURCES_REQUEST);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "当前系统没有提供安装未知应用设置页", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void refresh() {
         if (busy) return;
-        setRootState(false, "正在检测 Root 权限…");
+        setRootState(false, "正在检测运行环境…");
         createButton.setEnabled(false);
         executor.execute(() -> {
+            boolean root = RootManager.isRootAvailable();
             try {
-                engine.discoverInstalled();
-                ui(() -> render(registry.snapshot()));
                 engine.reconcile();
                 List<CloneRegistry.Record> records = registry.snapshot();
                 ui(() -> {
                     rootReady = true;
-                    setRootState(true, "Root 已连接");
+                    setRootState(true, root ? "Root 已连接 · 静默安装"
+                            : "未 Root · 系统安装器确认安装");
                     render(records);
+                    if (!root) maybePromptInstallPermission();
                 });
             } catch (Exception error) {
                 ui(() -> {
                     rootReady = false;
-                    setRootState(false, "需要 Root 权限");
+                    setRootState(false, "运行环境未就绪");
                     render(registry.snapshot());
                     createButton.setEnabled(false);
-                    Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, error.getMessage() == null ? "刷新失败" : error.getMessage(),
+                            Toast.LENGTH_LONG).show();
                 });
             }
         });
@@ -619,7 +764,7 @@ public class MainActivity extends Activity {
 
     private void pickApplication() {
         if (!rootReady) {
-            Toast.makeText(this, "请先允许 Root 权限", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "运行环境尚未就绪，请稍候或点击“重新检测”", Toast.LENGTH_SHORT).show();
             return;
         }
         if (registry.occupiedCount() >= CloneRegistry.MAX_CLONES) {
@@ -641,6 +786,12 @@ public class MainActivity extends Activity {
             postAnnouncement();
             return;
         }
+        if (requestCode == UNKNOWN_SOURCES_REQUEST) {
+            if (!PackageInstallerBridge.canRequestInstalls(this)) {
+                Toast.makeText(this, "未允许安装未知应用，创建分身会失败", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (requestCode != PICK_APP_REQUEST || resultCode != RESULT_OK || data == null) return;
         String packageName = data.getStringExtra(AppPickerActivity.EXTRA_PACKAGE);
         String label = data.getStringExtra(AppPickerActivity.EXTRA_LABEL);
@@ -653,7 +804,7 @@ public class MainActivity extends Activity {
         int[] selectedMode = {CREATE_SHELL};
         new AlertDialog.Builder(this)
                 .setTitle("选择分身方式")
-                .setMessage("主用户空壳分身会安装为普通应用，桌面、PackageManager 和 LSPosed 都能看到宿主包；原 APK 以原签名内嵌运行，支持同签名 Split APK。部分第三方加固仍可能不兼容当前安卓版本。\n\n选择后点击“继续”。")
+                .setMessage("主用户空壳分身会安装为普通应用，桌面、PackageManager 和 LSPosed 都能看到宿主包；原 APK 以原签名内嵌运行，支持同签名 Split APK。部分第三方加固仍可能不兼容当前安卓版本。\n\n未 Root 时会通过系统安装器安装，每个分身需要在弹窗中确认一次；系统分身/工作资料仍需要 Root。\n\n选择后点击“继续”。")
                 .setSingleChoiceItems(modes, CREATE_SHELL, (dialog, which) -> selectedMode[0] = which)
                 .setPositiveButton("继续", (dialog, which) ->
                         createClone(packageName, label, selectedMode[0]))
@@ -744,11 +895,15 @@ public class MainActivity extends Activity {
     }
 
     private String createdMessage(CloneRegistry.Record record) {
+        String installerNote = RootManager.isRootAvailable()
+                ? "" : "\n\n本次通过系统安装器安装；之后每创建一个分身，都需要在系统弹窗中确认一次。";
         if (CloneRegistry.MODE_SHELL.equals(record.mode)) {
-            return "主用户空壳分身已作为普通 APK 安装。请回到桌面查看图标。\n\n其他应用可通过 PackageManager 枚举和启动它；LSPosed 会看到空壳宿主进程。若模块只按原包名匹配，请在模块中选择分身宿主包名。首次启动会解包并加载内嵌主 APK 和 Split APK，可能需要几秒。\n\n若原应用提示“使用的加固技术还没有适配当前安卓系统版本”，说明其加固组件未适配当前系统或虚拟运行环境；这不是分包安装错误。可尝试系统分身，或向应用开发者反馈。";
+            return "主用户空壳分身已作为普通 APK 安装。请回到桌面查看图标。\n\n其他应用可通过 PackageManager 枚举和启动它；LSPosed 会看到空壳宿主进程。若模块只按原包名匹配，请在模块中选择分身宿主包名。首次启动会解包并加载内嵌主 APK 和 Split APK，可能需要几秒。\n\n若原应用提示“使用的加固技术还没有适配当前安卓系统版本”，说明其加固组件未适配当前系统或虚拟运行环境；这不是分包安装错误。可尝试系统分身，或向应用开发者反馈。"
+                    + installerNote;
         }
         if (!record.isSystem()) {
-            return "APK 分身已作为普通应用安装。请回到安卓桌面查看新图标；如果桌面未立即刷新，可重启桌面。\n\n其他应用也可通过 PackageManager 启动分身，或查询 content://com.qodercn.multispace.clones 读取分身列表。";
+            return "APK 分身已作为普通应用安装。请回到安卓桌面查看新图标；如果桌面未立即刷新，可重启桌面。\n\n其他应用也可通过 PackageManager 启动分身，或查询 content://com.qodercn.multispace.clones 读取分身列表。"
+                    + installerNote;
         }
         if (CloneRegistry.MODE_PROFILE.equals(record.mode)) {
             return "系统工作资料分身已创建，原 APK、包名和签名均未修改。请回到桌面查看带工作资料角标的图标；如果桌面未显示，可点击分身卡片的“启动”。\n\n系统分身数量由 Android 和 ROM 限制，无法保证达到 50 个。";
@@ -758,6 +913,7 @@ public class MainActivity extends Activity {
 
     private boolean needsShellUpdate(CloneRegistry.Record record) {
         if (!CloneRegistry.MODE_SHELL.equals(record.mode)) return false;
+        if (!CloneRegistry.ACTIVE.equals(record.status)) return false;
         try {
             return getPackageManager().getPackageInfo(record.clonePackage, 0).versionCode
                     < CloneEngine.SHELL_HOST_VERSION_CODE;
@@ -768,13 +924,11 @@ public class MainActivity extends Activity {
 
     private void confirmShellUpdate(CloneRegistry.Record record) {
         if (busy) return;
-        if (!rootReady) {
-            Toast.makeText(this, "请先允许 Root 权限", Toast.LENGTH_SHORT).show();
-            return;
-        }
         new AlertDialog.Builder(this)
                 .setTitle("更新空壳内核")
-                .setMessage("将使用当前管理器的内核原位更新这个空壳，保留分身数据和桌面图标。原应用仍需安装在手机中；若管理器签名密钥已丢失，更新会失败。")
+                .setMessage("将使用当前管理器的内核原位更新这个空壳，保留分身数据和桌面图标。"
+                        + (rootReady ? "" : "未 Root 时会弹出系统安装确认界面，请点击安装。")
+                        + "原应用仍需安装在手机中；若管理器签名密钥已丢失，更新会失败。")
                 .setPositiveButton("更新", (dialog, which) -> updateShellClone(record))
                 .setNegativeButton("取消", null)
                 .show();

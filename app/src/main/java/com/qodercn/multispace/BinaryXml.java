@@ -19,6 +19,7 @@ final class BinaryXml {
     static final String ANDROID_URI = "http://schemas.android.com/apk/res/android";
     static final int NO_INDEX = 0xffffffff;
     static final int TYPE_STRING = 0x03;
+    private static final int TYPE_INT_BOOLEAN = 0x12;
 
     private static final int XML_TREE = 0x0003;
     private static final int STRING_POOL = 0x0001;
@@ -30,16 +31,26 @@ final class BinaryXml {
     static byte[] patch(byte[] xml, String expectedSourcePackage, String clonePackage,
                         String cloneLabel, String markerValue) throws IOException {
         return patchInternal(xml, expectedSourcePackage, clonePackage, cloneLabel,
-                markerValue, true);
+                markerValue, true, false);
+    }
+
+    /**
+     * Shell clones run the guest app inside the shell process, so the shell has to
+     * ask for a large heap; without it a heavy guest is constantly collected.
+     */
+    static byte[] patchShell(byte[] xml, String expectedSourcePackage, String clonePackage,
+                             String cloneLabel, String markerValue) throws IOException {
+        return patchInternal(xml, expectedSourcePackage, clonePackage, cloneLabel,
+                markerValue, true, true);
     }
 
     static byte[] patchSplit(byte[] xml, String expectedSourcePackage, String clonePackage) throws IOException {
-        return patchInternal(xml, expectedSourcePackage, clonePackage, null, null, false);
+        return patchInternal(xml, expectedSourcePackage, clonePackage, null, null, false, false);
     }
 
     private static byte[] patchInternal(byte[] xml, String expectedSourcePackage, String clonePackage,
                                         String cloneLabel, String markerValue,
-                                        boolean baseApk) throws IOException {
+                                        boolean baseApk, boolean largeHeap) throws IOException {
         if (xml == null || xml.length < 8) {
             throw new IOException("AndroidManifest.xml 为空或格式无效");
         }
@@ -142,6 +153,7 @@ final class BinaryXml {
         int nameIndex = -1;
         int valueIndex = -1;
         int metaDataIndex = -1;
+        int largeHeapIndex = -1;
         int applicationEndOffset = -1;
         if (baseApk) {
             added.add(cloneLabel);
@@ -151,6 +163,7 @@ final class BinaryXml {
             added.add("name");
             added.add("value");
             added.add("meta-data");
+            if (largeHeap) added.add("largeHeap");
         }
 
         StringPool.Rebuilt rebuilt = pool.rebuild(replacements, added);
@@ -166,6 +179,10 @@ final class BinaryXml {
             nameIndex = rebuilt.index("name");
             valueIndex = rebuilt.index("value");
             metaDataIndex = rebuilt.index("meta-data");
+            largeHeapIndex = largeHeap ? rebuilt.index("largeHeap") : -1;
+            if (largeHeap && largeHeapIndex < 0) {
+                throw new IOException("无法写入 largeHeap 属性");
+            }
             applicationEndOffset = applicationEndOffset(chunks, elements, application);
         }
 
@@ -187,7 +204,8 @@ final class BinaryXml {
                 } else {
                     output.write(rewriteElement(element, rebuilt, replacements,
                             androidUriIndex, baseApk && element == application,
-                            labelStringIndex, labelNameIndex));
+                            labelStringIndex, labelNameIndex,
+                            largeHeap, largeHeapIndex));
                 }
             } else {
                 output.write(chunk.data);
@@ -341,9 +359,11 @@ final class BinaryXml {
     private static byte[] rewriteElement(Element element, StringPool.Rebuilt rebuilt,
                                          Map<Integer, String> replacements, int androidUriIndex,
                                          boolean isApplication, int labelStringIndex,
-                                         int labelNameIndex) throws IOException {
+                                         int labelNameIndex, boolean largeHeap,
+                                         int largeHeapIndex) throws IOException {
         List<Attr> attrs = new ArrayList<>();
         Attr existingLabel = null;
+        Attr existingLargeHeap = null;
         for (Attr old : element.attributes) {
             // A clone must never inherit the source app's shared UID.
             if ("sharedUserId".equals(old.name)) continue;
@@ -358,6 +378,7 @@ final class BinaryXml {
                 }
             }
             if (isApplication && "label".equals(attr.name)) existingLabel = attr;
+            if (isApplication && "largeHeap".equals(attr.name)) existingLargeHeap = attr;
             attrs.add(attr);
         }
         if (isApplication) {
@@ -369,6 +390,17 @@ final class BinaryXml {
             existingLabel.rawValue = labelStringIndex;
             existingLabel.typedType = TYPE_STRING;
             existingLabel.typedData = labelStringIndex;
+        }
+        if (isApplication && largeHeap) {
+            if (existingLargeHeap == null) {
+                existingLargeHeap = new Attr(androidUriIndex, largeHeapIndex,
+                        NO_INDEX, 0xffffffff);
+                existingLargeHeap.typedType = TYPE_INT_BOOLEAN;
+                attrs.add(existingLargeHeap);
+            }
+            existingLargeHeap.rawValue = NO_INDEX;
+            existingLargeHeap.typedType = TYPE_INT_BOOLEAN;
+            existingLargeHeap.typedData = 0xffffffff;
         }
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();

@@ -2,7 +2,7 @@
 
 本项目原作者：**yyhh604**
 
-本清单截至 **2026-11-25**，用于明确 MultiSpace 相对于已记录上游基线被修改、新增和删除的文件。比较基线为 [NewBlackbox commit `89b59836c66f173756a4ae258cf379a957649820`](https://github.com/ALEX5402/NewBlackbox/commit/89b59836c66f173756a4ae258cf379a957649820)。Dobby 与 xDL 的精确原始 commit 未记录，详见 `THIRD_PARTY.md`。
+本清单截至 **2026-12-10**，用于明确 MultiSpace 相对于已记录上游基线被修改、新增和删除的文件。比较基线为 [NewBlackbox commit `89b59836c66f173756a4ae258cf379a957649820`](https://github.com/ALEX5402/NewBlackbox/commit/89b59836c66f173756a4ae258cf379a957649820)。Dobby 与 xDL 的精确原始 commit 未记录，详见 `THIRD_PARTY.md`。
 
 ## 1. 已修改的上游已有文件
 
@@ -34,6 +34,26 @@
 | `engine/blackbox/src/main/java/top/niunaijun/blackbox/utils/compat/PackageParserCompat.java` | Android 版本兼容处理 |
 | `engine/black-reflection/build.gradle.kts` | 调整为 MultiSpace 的 Java 17 构建配置 |
 
+### 1.1 v1.6.1（2026-12-10）管理器与空壳宿主改动
+
+下列文件均为本项目原创，本版改动集中在“未 Root 可用”这一目标上，逐项记录修改目的：
+
+| 文件 | 修改内容 |
+| --- | --- |
+| `app/src/main/java/com/qodercn/multispace/PackageInstallerBridge.java` | 新增。无 Root 安装链路：`PackageInstaller.Session` 写入、动态广播接收器、`CountDownLatch` 等待、`STATUS_PENDING_USER_ACTION` 后拉起系统确认页 |
+| `app/src/main/java/com/qodercn/multispace/RootManager.java` | 新增 `RootRequest` 与 `requestRoot(long)`，执行 `su -c id` 主动触发超级用户授权，并区分已授权、拒绝授权、无 `su` 三种结果 |
+| `app/src/main/java/com/qodercn/multispace/MainActivity.java` | 设置页新增「获取 Root 权限」入口与失败引导；未 Root 状态文案；安装未知应用权限引导；空壳内核更新不再以 Root 为前提；重写关于页面正文 |
+| `app/src/main/java/com/qodercn/multispace/CloneEngine.java` | 安装链路拆分为 Root 静默安装与系统安装器两条路径；未 Root 时跳过需要特权的步骤 |
+| `app/src/main/java/com/qodercn/multispace/BinaryXml.java` | 空壳清单注入 `largeHeap`、`hardwareAccelerated` |
+| `app/src/main/AndroidManifest.xml` | 声明 `REQUEST_INSTALL_PACKAGES` |
+| `app/src/main/res/values/strings.xml` | 版本标签更新为 v1.6.1；重写软件公告与关于正文 |
+| `app/build.gradle` | `versionCode 37` / `versionName 1.6.1` |
+| `clonehost/build.gradle` | 空壳版本升到 `versionCode 12` / `12.0` |
+| `clonehost/src/main/AndroidManifest.xml` | 显式开启硬件加速与大内存 |
+| `clonehost/src/main/java/com/qodercn/clonehost/CloneHostApplication.java` | 关闭引擎自带启动页；维护目标应用前台状态；写入崩溃栈；请求面板最高刷新率 |
+| `clonehost/src/main/java/com/qodercn/clonehost/LaunchActivity.java` | 三级启动看门狗；区分“从未显示”与“已退出”；已在前台时直接结束启动页 |
+| `CHANGELOG.md`、`README.md`、`MODIFIED_FILES.md` | 记录本版改动、双模式说明与文件清单 |
+
 ## 2. 已删除的上游文件
 
 | 文件 | 删除原因 |
@@ -58,6 +78,7 @@
 - `app/src/main/java/com/qodercn/multispace/CloneRegistry.java`
 - `app/src/main/java/com/qodercn/multispace/CloneSigner.java`
 - `app/src/main/java/com/qodercn/multispace/MainActivity.java`
+- `app/src/main/java/com/qodercn/multispace/PackageInstallerBridge.java`
 - `app/src/main/java/com/qodercn/multispace/RootManager.java`
 - `app/src/main/java/com/qodercn/multispace/Ui.java`
 - `app/src/main/java/com/qodercn/multispace/WatermarkDrawable.java`

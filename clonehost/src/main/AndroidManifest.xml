@@ -35,6 +35,8 @@
         android:name="com.qodercn.clonehost.CloneHostApplication"
         android:allowBackup="false"
         android:extractNativeLibs="true"
+        android:hardwareAccelerated="true"
+        android:largeHeap="true"
         android:pageSizeCompat="enabled"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/clone_host_name"

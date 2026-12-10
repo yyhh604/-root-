@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">木易多开</string>
     <string name="watermark_non_commercial">禁止商用/收费</string>
-    <string name="version_label">v1.5.18</string>
+    <string name="version_label">v1.6.1</string>
     <string name="quota_format">%1$d / %2$d</string>
     <string name="app_count_format">%1$d 个可启动应用</string>
-    <string name="software_announcement">版本：v1.5.18\n系统支持：Android 8.0–16（API 26–36），重点适配 Android 13–16 Root 系统。\n虚拟内核：MSK-1.5.0（BlackBox 定制版）。\n兼容提示：Android 16 与部分第三方加固仍需真机验证，可能闪退，请先备份数据。\n\nMultiSpace 原作者：yyhh604\n许可：非商业，禁止收费、广告和付费服务；允许自愿、无回报的赞赏。修改或复刻须保留署名及 MODIFIED_FILES.md。第三方许可见 APK 内 assets/legal/。</string>
+    <string name="software_announcement">版本：v1.6.1（2026-12-10）\n系统支持：Android 8.0–16（API 26–36）。\n虚拟内核：MSK-1.6.1（BlackBox 定制版）。\n\n【新增】\n· 设置页新增“获取 Root 权限”：主动向面具（Magisk）/ KernelSU / APatch 发起授权请求，授权后自动切换为 su 静默安装。\n· 已 Root 与未 Root 两种模式都完整可用；未 Root 时仍走系统安装器确认，功能不减。\n\n【修复】\n· 分身启动不再长时间停在白屏：引擎自带的启动页已关闭，直接进入分身界面。\n· 启动失败不再无提示：45 秒没有画面会给出原因；应用崩溃会把堆栈写进壳内文件并展示。\n· 重复点击桌面图标进入已在运行的分身时，不再误报“启动失败”。\n· 空壳分身补上大内存与硬件加速声明，并主动请求高刷新率，减少掉帧。\n\n【使用提示】\n· 追求原生流畅度的重应用（如抖音），建议用“APK 分身”或系统自带的应用双开。\n· 空壳分身首次启动需要解包并加载内嵌 APK，会慢几秒，之后正常。\n\nMultiSpace 原作者：yyhh604\n许可：非商业，禁止收费、广告和付费服务；允许自愿、无回报的赞赏。修改或复刻须保留署名及 MODIFIED_FILES.md。第三方许可见 APK 内 assets/legal/。</string>
 </resources>

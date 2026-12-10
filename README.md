@@ -3,19 +3,21 @@
 [![License](https://img.shields.io/badge/license-MultiSpace--NC--1.0-red.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%208.0--16-blue.svg)](README.md#兼容性)
 [![Build](https://img.shields.io/badge/build-Gradle%208.11.1-blue.svg)](gradle/wrapper/gradle-wrapper.properties)
-[![Release](https://img.shields.io/badge/release-v1.5.18-blue.svg)](https://github.com/yyhh604/-root-/releases/latest)
+[![Release](https://img.shields.io/badge/release-v1.6.1-blue.svg)](https://github.com/yyhh604/-root-/releases/latest)
 
-木易多开（MultiSpace）是一个面向 **Root Android 设备** 的应用多开管理器，原作者为 **yyhh604**。它提供最多 50 个分身、桌面图标、独立应用数据，以及位于主用户中的可安装空壳分身。
+木易多开（MultiSpace）是一个 Android 应用多开管理器，原作者为 **yyhh604**。自 **v1.6.1** 起同时支持 **有 Root 与未 Root** 两种设备：已 Root 时通过 `su` 静默安装，未 Root 时走系统安装器由用户确认安装。它提供最多 50 个分身、桌面图标、独立应用数据，以及位于主用户中的可安装空壳分身。
 
 项目使用定制版 BlackBox 虚拟内核。直接导入基线为 [NewBlackbox `89b5983`](https://github.com/ALEX5402/NewBlackbox/commit/89b59836c66f173756a4ae258cf379a957649820)，并保留 BlackBox/FBlackbox 的历史项目背景、第三方许可证和本地修改声明。完整来源与尚未闭合的 provenance 问题见 [THIRD_PARTY.md](THIRD_PARTY.md)。
 
-> **实验性项目，请先备份数据。** 分身不是系统官方多用户功能的替代品，也不保证与所有应用、ROM、Root 方案和加固服务兼容。当前尚未完成 Root 真机兼容矩阵验证。
+> **实验性项目，请先备份数据。** 分身不是系统官方多用户功能的替代品，也不保证与所有应用、ROM、Root 方案和加固服务兼容。当前已在 Android 16 未 Root 真机完成创建、启动与长时间运行验证，Root 真机兼容矩阵尚未完成。
 
-## 首次公开发布
+## 版本与下载
 
-- 发布版本：**v1.5.18（2026-11-27）**。
+- 当前版本：**v1.6.1（2026-12-10）**，支持未 Root 设备多开，Root 改为可选能力。
 - 下载地址：GitHub 仓库 [Releases / Latest](https://github.com/yyhh604/-root-/releases/latest)。
-- 发布状态：源码首次公开，实验性版本；已完成 41 项自动测试和 APK 静态检查。
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)。
+- 首次公开版本：**v1.5.18（2026-11-27）**，仅支持已 Root 设备。
+- 发布状态：源码公开，实验性版本；已完成自动测试和 APK 静态检查。
 - 反馈邮箱：`498460887@qq.com`。
 - 许可规则：非商业使用；禁止收费软件、广告和付费服务，允许用户自愿、无回报的赞赏。
 - 来源透明度：Dobby 与 xDL 的精确上游 commit 尚未闭合，详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
@@ -36,6 +38,9 @@
 ## 功能
 
 - 最多创建 50 个分身，超过上限时阻止继续创建。
+- 未 Root 设备可用：通过系统安装器 `PackageInstaller` 安装空壳分身，每次由用户在系统确认页点击「安装」。
+- 已 Root 设备可用：通过 `su` 调用 `pm install` 静默安装；设置页「获取 Root 权限」按钮会主动触发 Magisk / KernelSU 等超级用户授权弹窗。
+- 空壳宿主开启硬件加速与大内存，并在启动后请求面板最高刷新率；关闭引擎自带启动页，避免重应用白屏。
 - 应用显示名称为“木易多开”，界面背景包含“禁止商用/收费”和“木易多开”水印。
 - 每个空壳分身使用独立主用户包名，拥有正常桌面启动图标。
 - 空壳 APK 内嵌原始签名 APK；支持 Base APK 与有序 Split APK。
@@ -54,11 +59,11 @@
 | 管理器最低版本 | Android 8.0 / API 26 |
 | 管理器目标版本 | Android 16 / API 36 |
 | 空壳宿主目标版本 | API 28，避免引入不必要的虚拟化行为变化 |
-| 重点目标设备 | Android 13–15 类原生 Root 设备 |
+| 重点目标设备 | Android 13–15 类原生设备，有 Root 或未 Root 均可 |
 | Android 8.0–12 | 属于最低兼容范围，尚未逐版本真机验证 |
-| Android 16 | 已完成 API 36 构建、清单与 16 KiB 静态适配，尚未完成 Root 真机运行验证 |
+| Android 16 | 已完成 API 36 构建、清单与 16 KiB 静态适配；已在 Android 16 未 Root 真机验证创建、启动与长时间运行，尚未完成 Root 真机运行验证 |
 | CPU | `arm64-v8a`、`armeabi-v7a` |
-| Root | 管理器通过 `su` 执行安装、用户查询和权限授予 |
+| Root | 可选。已 Root 时通过 `su` 执行安装、用户查询和权限授予，支持全部四种创建方式；未 Root 时通过系统安装器确认安装，支持空壳分身与 APK 重打包 |
 | 工作资料 | 需要 ROM 提供受管工作资料 |
 | 系统分身 | 需要 ROM 允许多用户创建，命令行为因 ROM 而异 |
 | LSPosed / Xposed | 不是必需条件；可用于测试模块能否看到空壳宿主包 |
@@ -78,7 +83,7 @@
 
 ### 1. 主用户空壳分身（推荐）
 
-生成独立 APK 并通过 Root 安装到主用户。原应用在 BlackBox 虚拟进程中加载，分身数据相互隔离。该模式支持 Split APK，也是桌面可见和第三方查询的主要实现。
+生成独立 APK 并安装到主用户（已 Root 走 `su` 静默安装，未 Root 走系统安装器确认安装）。原应用在 BlackBox 虚拟进程中加载，分身数据相互隔离。该模式支持 Split APK，也是桌面可见和第三方查询的主要实现。
 
 ### 2. APK 重打包分身
 
@@ -94,7 +99,7 @@
 
 ## 使用
 
-1. 安装管理器，按首次打开时的引导授予存储或“所有文件访问”权限，并向 Root 管理器授予 `su` 权限。
+1. 安装管理器，按首次打开时的引导授予存储或“所有文件访问”权限。已 Root 设备可在设置页点击「获取 Root 权限」向超级用户管理器授权 `su`；未 Root 设备需允许管理器「安装未知应用」。
 2. 打开 MultiSpace，选择原应用；Split APK 应用需确保基础包和 Split 包来自同一来源。
 3. 选择创建方式并点击“继续”。
 4. 等待生成、签名与安装完成。
@@ -204,15 +209,18 @@ signing/              本机分身签名说明（密钥不入库）
 - 空壳宿主包名与原包名不同，按原包名工作的 Xposed/LSPosed 模块不会自动识别。
 - 某些应用会检测虚拟环境、签名变化、调试状态或运行容器，从而拒绝启动。
 - 原应用更新后，需要重新创建分身；Split APK 的版本与签名必须保持一致。
+- 未 Root 设备每次创建分身都要在系统安装确认页手动点「安装」，这是系统安全机制，无法绕过。
+- 工作资料分身与系统多用户分身需要 Root；未 Root 时只能使用空壳分身与 APK 重打包。
+- 抖音、微信等重应用运行在虚拟内核中必然有性能损失，追求接近原生的流畅度建议使用 APK 重打包分身或系统自带的应用双开。
 - Android 16 的静态适配不代表已经通过 Root 真机运行验证。
 
-## 首次 Release 发布检查
+## Release 发布检查
 
 1. 确认 GitHub Actions 的测试、Debug/Release 构建和许可资产检查全部通过。
 2. 使用发布者私有密钥对 `app/build/outputs/apk/release/app-release-unsigned.apk` 签名；私钥不得提交或上传。
 3. 对签名后的 APK 执行 `apksigner verify --verbose --print-certs`，并重新运行 `tools/verify_open_source.py`。
 4. 为最终签名 APK 生成 SHA-256 校验文件。
-5. 在 GitHub 创建 `v1.5.18` Release，附上签名 APK、SHA-256、`LICENSE`、`NOTICE`、`THIRD_PARTY.md` 和 `MODIFIED_FILES.md`。
+5. 在 GitHub 创建 `v1.6.1` Release，附上签名 APK、SHA-256、`LICENSE`、`NOTICE`、`THIRD_PARTY.md`、`MODIFIED_FILES.md` 与 `CHANGELOG.md`。
 6. Release 说明中保留 `MultiSpace 原作者：yyhh604`、非商业许可、已知限制和真机验证缺口。
 
 ## 贡献

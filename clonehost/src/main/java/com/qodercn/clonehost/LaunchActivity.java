@@ -17,8 +17,10 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
@@ -125,6 +127,15 @@ public final class LaunchActivity extends Activity {
             long started = System.currentTimeMillis();
             try {
                 String sourcePackage = application.sourcePackage();
+                // Tapping the launcher icon again re-enters this activity while the
+                // clone is already on screen; re-running the launch would restart the
+                // guest and arm a watchdog with no new activity to wait for.
+                if (application.guestForeground()) {
+                    Log.i("CloneHost", "Clone already in foreground, nothing to launch");
+                    running = false;
+                    if (isCurrentAttempt(attempt)) ui(this::finish);
+                    return;
+                }
                 updateStatus("正在准备虚拟运行内核");
                 application.prepareForLaunch();
                 updateStatus("正在启动虚拟运行内核");
@@ -174,12 +185,15 @@ public final class LaunchActivity extends Activity {
                     Log.w("CloneHost", "Unable to save installation cache", error);
                 }
                 updateStatus("正在启动应用");
+                clearLastCrash();
+                long dispatchedAt = System.currentTimeMillis();
                 if (!application.requireBlackBox().launchApk(sourcePackage, 0)) {
                     throw new Exception("应用已加载，但找不到可启动的桌面组件");
                 }
-                Log.i("CloneHost", "Clone launched in "
+                Log.i("CloneHost", "Clone launch dispatched in "
                         + (System.currentTimeMillis() - started) + "ms");
-                if (isCurrentAttempt(attempt)) ui(this::finish);
+                awaitGuestScreen(attempt, sourcePackage, dispatchedAt);
+                return;
             } catch (Throwable error) {
                 Log.e("CloneHost", "Virtual application launch failed", error);
                 String detail = error.getMessage() == null ? error.toString() : error.getMessage();
@@ -199,6 +213,18 @@ public final class LaunchActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         startLaunch();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Coming back here means the clone window is gone; say so instead of leaving
+        // a stale progress message on screen.
+        if (!running && retry.getVisibility() != View.VISIBLE
+                && !application.guestForeground()
+                && application.lastGuestResumeAt() > 0L) {
+            showError("分身已退出，可能是应用主动关闭或发生崩溃。点击“重新加载”可再次启动。");
+        }
     }
 
     private List<File> expectedPayloads(File directory) throws IOException {
@@ -393,9 +419,73 @@ public final class LaunchActivity extends Activity {
         if (destroyed) return;
         progress.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
-        status.setText("启动失败\n\n" + detail);
+        String crash = lastCrash();
+        status.setText("启动失败\n\n" + detail + (crash.isEmpty() ? "" : "\n\n崩溃信息：\n" + crash));
         status.setTextColor(Color.rgb(176, 42, 48));
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+    }
+
+    /**
+     * The clone process survives whether or not the guest really draws its window,
+     * so success means an activity of the cloned app has been resumed since this
+     * launch was dispatched.
+     */
+    private void awaitGuestScreen(int attempt, String sourcePackage, long dispatchedAt) {
+        boolean warned = false;
+        boolean reported = false;
+        while (isCurrentAttempt(attempt)) {
+            long waited = System.currentTimeMillis() - dispatchedAt;
+            if (application.lastGuestResumeAt() >= dispatchedAt) {
+                Log.i("CloneHost", "Guest activity resumed: " + application.guestActivityName()
+                        + " after " + waited + "ms");
+                if (isCurrentAttempt(attempt)) ui(this::finish);
+                return;
+            }
+            if (!reported && waited >= 45_000L) {
+                reported = true;
+                boolean everStarted = application.lastGuestResumeAt() > 0L;
+                ui(() -> showError(everStarted
+                        ? "这个分身之前已经显示过界面，但当前没有运行中的窗口，"
+                        + "可能是应用自行退出或崩溃。点击“重新加载”可再次启动 "
+                        + sourcePackage
+                        : "应用已交给内核，但 45 秒内没有显示界面。"
+                        + "该应用可能与本机 Android 版本不兼容，可换用系统自带的"
+                        + "「应用双开 / 分身」功能运行 " + sourcePackage));
+            }
+            if (waited >= 180_000L) return;
+            if (!warned && waited >= 12_000L) {
+                warned = true;
+                updateStatus("应用启动较慢，仍在等待画面…");
+            }
+            try {
+                Thread.sleep(250L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    private void clearLastCrash() {
+        File crash = new File(getFilesDir(), "last-crash.txt");
+        if (crash.exists() && !crash.delete()) Log.w("CloneHost", "Unable to clear crash report");
+    }
+
+    private String lastCrash() {
+        File crash = new File(getFilesDir(), "last-crash.txt");
+        if (!crash.isFile()) return "";
+        try (BufferedReader reader = new BufferedReader(new FileReader(crash))) {
+            StringBuilder builder = new StringBuilder();
+            String line;
+            int lines = 0;
+            while ((line = reader.readLine()) != null && lines < 14) {
+                builder.append(line).append('\n');
+                lines++;
+            }
+            return builder.toString().trim();
+        } catch (IOException error) {
+            return "";
+        }
     }
 
     private void ui(Runnable action) {
