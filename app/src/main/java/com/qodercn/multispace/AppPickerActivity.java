@@ -276,6 +276,7 @@ public class AppPickerActivity extends Activity {
             }
             ((TextView) textBox.getChildAt(0)).setText(item.label);
             String detail = packageName;
+            if (AppCompatibility.isBlocked(packageName)) detail += "  ·  ⚠ 已知不支持分身";
             if (item.existing > 0) detail += "  ·  已有 " + item.existing + " 个分身";
             if ((item.info.flags & ApplicationInfo.FLAG_SYSTEM) != 0) detail += "  ·  系统应用";
             ((TextView) textBox.getChildAt(1)).setText(detail);

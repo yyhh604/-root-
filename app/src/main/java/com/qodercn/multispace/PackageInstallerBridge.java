@@ -27,7 +27,7 @@ final class PackageInstallerBridge {
     private static final String ACTION_UNINSTALL_RESULT =
             "com.qodercn.multispace.action.UNINSTALL_RESULT";
     private static final long INSTALL_TIMEOUT_MS = 300_000L;
-    private static final long UNINSTALL_TIMEOUT_MS = 120_000L;
+    private static final long UNINSTALL_TIMEOUT_MS = 30_000L;
     /**
      * PackageInstaller.EXTRA_INTENT is a hidden field, so the documented Intent key
      * is used. It carries the installer confirmation screen for

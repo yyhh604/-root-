@@ -1,8 +1,8 @@
 <resources>
     <string name="app_name">木易多开</string>
     <string name="watermark_non_commercial">禁止商用/收费</string>
-    <string name="version_label">v1.6.1</string>
+    <string name="version_label">v1.9.5</string>
     <string name="quota_format">%1$d / %2$d</string>
     <string name="app_count_format">%1$d 个可启动应用</string>
-    <string name="software_announcement">版本：v1.6.1（2026-12-10）\n系统支持：Android 8.0–16（API 26–36）。\n虚拟内核：MSK-1.6.1（BlackBox 定制版）。\n\n【新增】\n· 设置页新增“获取 Root 权限”：主动向面具（Magisk）/ KernelSU / APatch 发起授权请求，授权后自动切换为 su 静默安装。\n· 已 Root 与未 Root 两种模式都完整可用；未 Root 时仍走系统安装器确认，功能不减。\n\n【修复】\n· 分身启动不再长时间停在白屏：引擎自带的启动页已关闭，直接进入分身界面。\n· 启动失败不再无提示：45 秒没有画面会给出原因；应用崩溃会把堆栈写进壳内文件并展示。\n· 重复点击桌面图标进入已在运行的分身时，不再误报“启动失败”。\n· 空壳分身补上大内存与硬件加速声明，并主动请求高刷新率，减少掉帧。\n\n【使用提示】\n· 追求原生流畅度的重应用（如抖音），建议用“APK 分身”或系统自带的应用双开。\n· 空壳分身首次启动需要解包并加载内嵌 APK，会慢几秒，之后正常。\n\nMultiSpace 原作者：yyhh604\n许可：非商业，禁止收费、广告和付费服务；允许自愿、无回报的赞赏。修改或复刻须保留署名及 MODIFIED_FILES.md。第三方许可见 APK 内 assets/legal/。</string>
+<string name="software_announcement">版本：v1.9.5（2026-12-14）经典版\n系统支持：Android 8.0–17，免 Root 可用。\n\n【本版更新】\n· 设置页更清爽：「关于木易多开」收成一个按钮，点开才显示版本、方式与说明；删掉冗余的「兼容性检测」卡片。\n· 卸载提速：非 Root 卸载点一下立即弹出系统卸载确认，确认后卡片自动消失，最慢 30 秒收尾，不再卡两分钟。\n· 微信 / QQ 在未 Root 设备上提示「需要 Root 才能创建这个分身」，不再甩出技术日志。\n· 普通应用默认「空壳分身」，按普通 APK 装，只需一次安装确认。\n\n【三种分身方式】\n· 空壳分身：普通应用首选，独立安装，其他应用可见，不需要 Root。\n· APK 重打包分身：改包名改签名，独立安装，适合想同时装两份的场景。\n· 系统分身：真实安装到独立空间（工作资料 / 第二用户），需要 Root。\n\n【保留提示】加固体检、已知不支持分身标记、启动失败页日志导出。\n\nMultiSpace 原作者：yyhh604\n许可：非商业，禁止收费、广告和付费服务；允许自愿、无回报的赞赏。修改或复刻须保留署名及 MODIFIED_FILES.md。第三方许可见 APK 内 assets/legal/。</string>
 </resources>

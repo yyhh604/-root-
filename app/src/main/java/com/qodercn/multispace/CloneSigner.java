@@ -44,7 +44,7 @@ final class CloneSigner {
         Date end = new Date(System.currentTimeMillis() + TimeUnit.DAYS.toMillis(36500));
         KeyPairGeneratorSpec specification = new KeyPairGeneratorSpec.Builder(context)
                 .setAlias(ALIAS)
-                .setKeyType("RSA")
+                .setKeyType(android.security.keystore.KeyProperties.KEY_ALGORITHM_RSA)
                 .setKeySize(2048)
                 .setSubject(new javax.security.auth.x500.X500Principal("CN=MultiSpace Clone"))
                 .setSerialNumber(BigInteger.ONE)

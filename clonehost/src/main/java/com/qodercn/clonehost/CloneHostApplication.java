@@ -23,6 +23,7 @@ public final class CloneHostApplication extends Application
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
+        StartupTrace.record("attachBaseContext 开始");
         try {
             blackBox = BlackBoxCore.get();
             blackBox.doAttachBaseContext(this, new ClientConfiguration() {
@@ -54,24 +55,28 @@ public final class CloneHostApplication extends Application
         } catch (Throwable error) {
             initializationError = error instanceof Exception
                     ? (Exception) error : new RuntimeException(error);
+            StartupTrace.record("内核 attach 失败: " + error);
         }
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        StartupTrace.record("Application.onCreate");
         registerActivityLifecycleCallbacks(this);
         installCrashRecorder();
         if (blackBox != null && initializationError == null) {
             try {
                 if (!blackBox.isMainProcess()) {
                     blackBox.doCreate();
+                    StartupTrace.record("内核 doCreate 完成");
                 }
                 // Main-process native and ActivityThread hooks are prepared by the
                 // launch worker, after the loading UI is visible.
             } catch (Throwable error) {
                 initializationError = error instanceof Exception
                         ? (Exception) error : new RuntimeException(error);
+                StartupTrace.record("内核 onCreate 失败: " + error);
             }
         }
     }
@@ -110,6 +115,7 @@ public final class CloneHostApplication extends Application
         lastGuestActivity = name;
         lastGuestResumeAt = System.currentTimeMillis();
         guestForeground = true;
+        StartupTrace.record("分身界面已显示: " + name);
         requestHighRefreshRate(activity);
     }
 
@@ -155,6 +161,7 @@ public final class CloneHostApplication extends Application
     private void installCrashRecorder() {
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            StartupTrace.record("未捕获异常，线程 " + thread.getName() + "：" + error);
             try (java.io.PrintWriter out = new java.io.PrintWriter(
                     new java.io.FileWriter(new File(getFilesDir(), CRASH_FILE), false))) {
                 out.println("线程：" + thread.getName());

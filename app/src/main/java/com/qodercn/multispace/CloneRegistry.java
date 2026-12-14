@@ -28,6 +28,7 @@ final class CloneRegistry {
     static final String MODE_SHELL = "SHELL";
     static final String MODE_PROFILE = "PROFILE";
     static final String MODE_USER = "USER";
+    static final String MODE_ENGINE = "ENGINE";
 
     interface InstalledCheck {
         boolean isInstalled(Record record) throws Exception;
@@ -291,6 +292,43 @@ final class CloneRegistry {
         throw new LimitReachedException();
     }
 
+    /** 木易引擎分身：应用内运行，槽位 id 即引擎内用户 id。 */
+    synchronized Record reserveEngine(String sourcePackage, String label)
+            throws LimitReachedException {
+        if (occupiedCount() >= MAX_CLONES) throw new LimitReachedException();
+        for (int id = 1; id <= MAX_CLONES; id++) {
+            boolean used = false;
+            for (Record r : records) {
+                if (r.id == id && r.occupiesSlot()) {
+                    used = true;
+                    break;
+                }
+            }
+            if (used) continue;
+            Record existing = findByIdLocked(id);
+            if (existing != null) {
+                existing.sourcePackage = sourcePackage;
+                existing.clonePackage = sourcePackage;
+                existing.label = label;
+                existing.status = PREPARING;
+                existing.error = null;
+                existing.mode = MODE_ENGINE;
+                existing.userId = id;
+                existing.systemUser = null;
+                existing.createdAt = System.currentTimeMillis();
+                saveLocked();
+                return copyRecord(existing);
+            }
+            Record record = new Record(id, sourcePackage, sourcePackage, label, PREPARING);
+            record.mode = MODE_ENGINE;
+            record.userId = id;
+            records.add(record);
+            saveLocked();
+            return copyRecord(record);
+        }
+        throw new LimitReachedException();
+    }
+
     synchronized void setSystemUser(int id, int userId, String mode) {
         Record r = findByIdLocked(id);
         if (r != null) {
@@ -391,7 +429,8 @@ final class CloneRegistry {
                     Record record = Record.fromJson(array.getJSONObject(i));
                     boolean validMode = MODE_APK.equals(record.mode)
                             || MODE_SHELL.equals(record.mode)
-                            || MODE_PROFILE.equals(record.mode) || MODE_USER.equals(record.mode);
+                            || MODE_PROFILE.equals(record.mode) || MODE_USER.equals(record.mode)
+                            || MODE_ENGINE.equals(record.mode);
                     boolean duplicate = false;
                     for (Record existing : loaded) if (existing.id == record.id) duplicate = true;
                     if (record.id >= 1 && record.id <= MAX_CLONES

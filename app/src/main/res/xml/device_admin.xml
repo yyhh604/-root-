@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 空策略：只用于成为工作资料的所有者，不申请锁屏、抹除、密码等任何能力。 -->
+    <uses-policies />
+</device-admin>

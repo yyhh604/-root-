@@ -54,6 +54,32 @@
 | `clonehost/src/main/java/com/qodercn/clonehost/LaunchActivity.java` | 三级启动看门狗；区分“从未显示”与“已退出”；已在前台时直接结束启动页 |
 | `CHANGELOG.md`、`README.md`、`MODIFIED_FILES.md` | 记录本版改动、双模式说明与文件清单 |
 
+### 1.2 v1.6.3（2026-12-11）内核服务连接回调修复
+
+| 文件 | 修改内容 |
+| --- | --- |
+| `engine/blackbox/src/main/java/top/niunaijun/blackbox/fake/delegate/ServiceConnectionDelegate.java` | 重写。不再依赖 `IServiceConnection.Stub` 的默认事务分派：自行解析 `connected` / `died` 事务，按运行时真实方法签名（2 / 3 / 4 参数）反射投递；转发新系统多传的 `IBinderSession`；补上 `died` 以匹配新系统抽象方法；异常只记录日志 |
+| `clonehost/build.gradle` | 空壳版本升到 `versionCode 14` / `14.0` |
+| `app/build.gradle` | `versionCode 39` / `versionName 1.6.3` |
+| `app/src/main/java/com/qodercn/multispace/CloneEngine.java` | `SHELL_HOST_VERSION_CODE` 更新为 14 |
+| `app/src/main/res/values/strings.xml`、`app/src/main/java/com/qodercn/multispace/MainActivity.java` | 版本标签、软件公告与关于页版本行更新到 1.6.3 |
+
+### 1.3 v1.6.4（2026-12-12）兼容性提示与日志导出
+
+| 文件 | 修改内容 |
+| --- | --- |
+| `app/src/main/java/com/qodercn/multispace/AppCompatibility.java` | 新增。扫描 APK（含 Split）`lib/*` 原生库识别 360加固/腾讯乐固/梆梆/爱加密/阿里聚安全/网易易盾/百度/娜迦；维护已实测禁止分身的包名表（当前仅 `com.sinovatech.unicom.ui`） |
+| `app/src/main/java/com/qodercn/multispace/MainActivity.java` | “选择分身方式”弹窗接入加固与禁止分身提示；日志弹窗新增「保存为文件」（`ACTION_CREATE_DOCUMENT` + SAF）；关于页补充兼容、日志与 Android 17 说明 |
+| `app/src/main/java/com/qodercn/multispace/AppPickerActivity.java` | 列表项对已知禁止分身的应用追加「⚠ 已知不支持分身」 |
+| `app/src/main/java/com/qodercn/multispace/CloneEngine.java` | 未 Root 时 `readCrashLog` 不再直接抛错，改为输出设备信息与导出指引；`SHELL_HOST_VERSION_CODE` 更新为 15 |
+| `clonehost/src/main/java/com/qodercn/clonehost/StartupTrace.java` | 新增。内存中的启动过程记录与导出报告（设备信息 + 过程 + 失败详情） |
+| `clonehost/src/main/java/com/qodercn/clonehost/LaunchActivity.java` | 失败页新增「保存日志到文件」；`updateStatus` 同步写入 `StartupTrace`；记录启动尝试、原包名与失败详情 |
+| `clonehost/src/main/java/com/qodercn/clonehost/CloneHostApplication.java` | 记录 `attachBaseContext`、内核 attach/`doCreate`、分身界面显示与未捕获异常 |
+| `clonehost/build.gradle` | 空壳版本升到 `versionCode 15` / `15.0` |
+| `app/build.gradle` | `versionCode 40` / `versionName 1.6.4` |
+| `app/src/main/res/values/strings.xml` | 版本标签与软件公告更新到 1.6.4（含加固提示、日志导出、Android 17 说明） |
+| `CHANGELOG.md`、`MODIFIED_FILES.md` | 记录本版改动与文件清单 |
+
 ## 2. 已删除的上游文件
 
 | 文件 | 删除原因 |
@@ -181,3 +207,13 @@
 ## 8. 后续维护要求
 
 任何人继续修改或复刻本项目，都应在本文件追加记录修改日期、修改者、相对版本、被修改/新增/删除的文件及修改目的，并继续保留 `MultiSpace 原作者：yyhh604` 署名。
+
+## 9. 补记：v1.6.5 – v1.8.2（2026-12-10 至 2026-12-14）
+
+修改者：本项目维护者（豆包辅助）。相对版本：v1.6.1 之后。逐版明细见 `CHANGELOG.md`，此处汇总文件级变化：
+
+- 新增 `app/.../RootClone.java`、`WorkProfile.java`、`DeviceRoutes.java`、`ProfileBridgeActivity.java`、`ProfileInstallActivity.java`、`ApkProvider.java`、`AppCompatibility.java`（真实安装 / 工作资料 / Root 一键 / 兼容性自检链路）。
+- 新增 `app/.../MuyiEngine.java`、`MuYiApp.java`（木易引擎封装层，自研）。
+- 新增第三方依赖 `muyi-engine/libs/SpaceCore-SDK.aar`（SpaceCore SDK v3，官方声明免费可商用；来源 GitHub FSpaceCore/SpaceCore Releases）。
+- **修改第三方二进制**：`SpaceCore-SDK.aar` 内 `jni/arm64-v8a/` 的 5 个原生库（libfcore / libpine / libshadowhook / libxcrash / libxcrash_dumper）由维护者重排 ELF 段为 16KB 页对齐（仅插入文件填充并更新 p_offset / p_align / 节表偏移，代码与数据字节未改动，逐段 SHA256 校验一致）。原始 4KB 版备份为 `SpaceCore-SDK.aar.bak4k`；补丁脚本见 `tools/patch16k.ps1`。目的：兼容 16KB 内存页设备（Android 16+ 新机型）。
+- `app/build.gradle`、`AndroidManifest.xml`、`strings.xml`、`MainActivity.java`、`CloneRegistry.java`、`CloneEngine.java` 随上述功能同步修改。

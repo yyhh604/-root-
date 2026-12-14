@@ -39,6 +39,13 @@ public class MainActivity extends Activity {
     private static final int STORAGE_PERMISSION_REQUEST = 101;
     private static final int ALL_FILES_ACCESS_REQUEST = 102;
     private static final int UNKNOWN_SOURCES_REQUEST = 103;
+    private static final int SAVE_LOG_REQUEST = 104;
+    private static final int ADMIN_REQUEST = 105;
+    private static final int PROVISION_REQUEST = 106;
+    private static final int EXPORT_APK_REQUEST = 107;
+    private String pendingExportPackage;
+    private String pendingAutoPackage;
+    private String pendingAutoLabel;
     private static final int CREATE_SHELL = 0;
     private static final int CREATE_SYSTEM = 1;
     private static final int CREATE_APK = 2;
@@ -48,7 +55,10 @@ public class MainActivity extends Activity {
     private CloneEngine engine;
     private boolean rootReady;
     private boolean busy;
+    private boolean activityResumed;
     private ProgressDialog activeProgress;
+    private String pendingLog;
+    private String pendingLogName;
 
     private TextView rootStatus;
     private View rootDot;
@@ -68,6 +78,11 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        // 同一个 APK 会被系统自动装进新建的工作资料里；在那边只提供“把应用装到本资料”的界面。
+        if (WorkProfile.insideProfile(this)) {
+            setContentView(buildProfileHelperUi());
+            return;
+        }
         registry = new CloneRegistry(new File(getFilesDir(), "clones.json"));
         engine = new CloneEngine(this, registry);
         buildUi();
@@ -255,26 +270,13 @@ public class MainActivity extends Activity {
 
         LinearLayout aboutCard = Ui.card(this);
         aboutCard.addView(text("关于木易多开", 17, R.color.text, true));
-        TextView version = text(getString(R.string.version_label)
-                + " · MSK-1.6.1（BlackBox 定制版）", 13, R.color.muted, false);
-        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+        android.widget.Button aboutButton = Ui.button(this, "查看关于信息", false, false);
+        LinearLayout.LayoutParams aboutButtonParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        versionParams.topMargin = Ui.dp(this, 8);
-        version.setLayoutParams(versionParams);
-        aboutCard.addView(version);
-        TextView info = text("木易多开是一个 Android 多开管理器，上限 50 个分身，提供四种方式：\n"
-                + "· 主用户空壳分身：原 APK 不修改、不重签名，内嵌在独立宿主中运行，桌面和 LSPosed 都能看到宿主包；\n"
-                + "· APK 分身：改为新包名和新签名，作为普通应用独立安装，运行速度为原生；\n"
-                + "· 工作资料 / 系统多用户分身：保留原包名与签名，但需要 Root。\n\n"
-                + "两种运行模式都完整可用：已 Root 时通过 su 静默安装分身，创建和更新都是一步到位；未 Root 时自动改用系统安装器，"
-                + "每个分身需要在系统弹窗里确认一次，其余功能不受影响。设置页的“获取 Root 权限”会主动向面具一类的超级用户管理器发起授权请求。\n\n"
-                + "空壳分身跑在虚拟内核里，重 dex 的应用（如抖音）会受执行方式和刷新率限制，追求原生流畅度可用 APK 分身或系统自带的应用双开。", 13, R.color.muted, false);
-        info.setLineSpacing(Ui.dp(this, 3), 1);
-        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        infoParams.topMargin = Ui.dp(this, 12);
-        info.setLayoutParams(infoParams);
-        aboutCard.addView(info);
+        aboutButtonParams.topMargin = Ui.dp(this, 10);
+        aboutButton.setLayoutParams(aboutButtonParams);
+        aboutButton.setOnClickListener(v -> showAboutDialog());
+        aboutCard.addView(aboutButton);
         content.addView(aboutCard);
 
         LinearLayout actionCard = Ui.card(this);
@@ -310,6 +312,80 @@ public class MainActivity extends Activity {
         feedbackButton.setOnClickListener(v -> showFeedbackDialog());
         actionCard.addView(feedbackButton);
         content.addView(actionCard);
+
+        LinearLayout profileCard = Ui.card(this);
+        profileCard.addView(text("工作资料分身", 15, R.color.text, true));
+        TextView profileStatus = text(WorkProfile.statusText(this), 12, R.color.muted, false);
+        LinearLayout.LayoutParams profileStatusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        profileStatusParams.topMargin = Ui.dp(this, 8);
+        profileStatus.setLayoutParams(profileStatusParams);
+        profileCard.addView(profileStatus);
+        TextView profileInfo = text("微信 / QQ 只能真实安装第二份。点“一键”即可，系统会弹两次确认。", 13, R.color.muted, false);
+        profileInfo.setLineSpacing(Ui.dp(this, 3), 1);
+        LinearLayout.LayoutParams profileInfoParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        profileInfoParams.topMargin = Ui.dp(this, 8);
+        profileInfo.setLayoutParams(profileInfoParams);
+        profileCard.addView(profileInfo);
+        android.widget.Button profileButton = Ui.button(this, WorkProfile.buttonLabel(this), false, false);
+        LinearLayout.LayoutParams profileButtonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        profileButtonParams.topMargin = Ui.dp(this, 12);
+        profileButton.setLayoutParams(profileButtonParams);
+        profileButton.setOnClickListener(v -> startWorkProfileFlow());
+        profileCard.addView(profileButton);
+
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams autoRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        autoRowParams.topMargin = Ui.dp(this, 8);
+        autoRow.setLayoutParams(autoRowParams);
+        for (String[] target : WorkProfile.TARGETS) {
+            android.widget.Button auto = Ui.button(this, "一键" + target[1] + "分身", true, false);
+            auto.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams autoParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (autoRow.getChildCount() > 0) autoParams.leftMargin = Ui.dp(this, 8);
+            auto.setLayoutParams(autoParams);
+            auto.setOnClickListener(v -> startAutoClone(target[0], target[1]));
+            autoRow.addView(auto);
+        }
+        profileCard.addView(autoRow);
+
+        TextView autoHint = text("装好后桌面出现带「工作」角标的图标，点它就是第二个账号。",
+                12, R.color.muted, false);
+        LinearLayout.LayoutParams autoHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        autoHintParams.topMargin = Ui.dp(this, 8);
+        autoHint.setLayoutParams(autoHintParams);
+        profileCard.addView(autoHint);
+
+        TextView exportHint = text("兜底：导出安装包到「下载」，再到工作资料里选文件安装。", 12, R.color.muted, false);
+        LinearLayout.LayoutParams exportHintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        exportHintParams.topMargin = Ui.dp(this, 10);
+        exportHint.setLayoutParams(exportHintParams);
+        profileCard.addView(exportHint);
+        LinearLayout exportRow = new LinearLayout(this);
+        exportRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams exportRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        exportRowParams.topMargin = Ui.dp(this, 8);
+        exportRow.setLayoutParams(exportRowParams);
+        for (String[] target : WorkProfile.TARGETS) {
+            android.widget.Button export = Ui.button(this, "导出" + target[1], false, false);
+            export.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            if (exportRow.getChildCount() > 0) exportParams.leftMargin = Ui.dp(this, 8);
+            export.setLayoutParams(exportParams);
+            export.setOnClickListener(v -> exportApk(target[0], target[1]));
+            exportRow.addView(export);
+        }
+        profileCard.addView(exportRow);
+        content.addView(profileCard);
 
         LinearLayout legalCard = Ui.card(this);
         legalCard.addView(text("许可与署名", 15, R.color.text, true));
@@ -488,20 +564,50 @@ public class MainActivity extends Activity {
 
     private void showAnnouncementIfNeeded() {
         if (isFinishing()) return;
-        String version = getString(R.string.version_label);
         String shown = getSharedPreferences("announcement", MODE_PRIVATE)
                 .getString("shown_version", "");
-        if (!version.equals(shown)) showAnnouncement();
+        if (!announcementKey().equals(shown)) showAnnouncement();
+    }
+
+    /** 版本号 + 公告正文指纹：只改公告正文也会重新弹一次，不用跟着升版本。 */
+    private String announcementKey() {
+        return getString(R.string.version_label) + ":"
+                + getString(R.string.software_announcement).hashCode();
     }
 
     private void showAnnouncement() {
         if (isFinishing()) return;
         getSharedPreferences("announcement", MODE_PRIVATE).edit()
-                .putString("shown_version", getString(R.string.version_label)).apply();
+                .putString("shown_version", announcementKey()).apply();
         new AlertDialog.Builder(this)
                 .setTitle("软件公告")
                 .setMessage(getString(R.string.software_announcement))
                 .setPositiveButton("知道了", null)
+                .show();
+    }
+
+    /** 关于信息只在用户点按钮时才展示，设置页不再平铺长文本。 */
+    private void showAboutDialog() {
+        if (isFinishing()) return;
+        String text = getString(R.string.version_label)
+                + " · MSK-1.6.4（BlackBox 定制版） · 系统支持 Android 8.0–17\n\n"
+                + "木易多开是一个 Android 多开管理器，上限 50 个分身，提供三种方式：\n"
+                + "· 主用户空壳分身：原 APK 不修改、不重签名，内嵌在独立宿主中运行，桌面和其他软件都能看到宿主包；\n"
+                + "· APK 分身：改为新包名和新签名，作为普通应用独立安装，运行速度为原生；\n"
+                + "· 系统分身：真实安装到独立空间（工作资料 / 第二用户），需要 Root。\n\n"
+                + "已 Root 时通过 su 静默安装分身，创建和更新一步到位；未 Root 时走系统安装器，"
+                + "每个分身只需在系统弹窗确认一次，其余功能不受影响。\n\n"
+                + "空壳分身跑在虚拟内核里，重 dex 的应用（如抖音）会受执行方式和刷新率限制，"
+                + "追求原生流畅度可用 APK 分身或系统自带的应用双开。\n\n"
+                + "创建之前会做兼容性提示：扫描 APK（含 Split）里的原生库识别常见加固，"
+                + "并对已实测禁止分身的应用给出标注。\n\n"
+                + "分身启动失败页可以“保存日志到文件”，管理器里的“日志”也能保存成 txt；"
+                + "两者都走系统“创建文档”，不需要存储权限。\n\n"
+                + "Android 17：管理器 targetSdk 36、空壳内核 targetSdk 28，原生库已按 16KB 页对齐，适配 16KB 页设备。";
+        new AlertDialog.Builder(this)
+                .setTitle("关于木易多开")
+                .setMessage(text)
+                .setPositiveButton("关闭", null)
                 .show();
     }
 
@@ -752,7 +858,7 @@ public class MainActivity extends Activity {
         card.setGravity(Gravity.CENTER);
         card.setPadding(Ui.dp(this, 24), Ui.dp(this, 28), Ui.dp(this, 24), Ui.dp(this, 28));
         card.addView(text("还没有分身", 17, R.color.text, true));
-        TextView hint = text("点击“创建分身”，选择应用后可使用主用户空壳分身、系统分身或 APK 分身。", 13, R.color.muted, false);
+        TextView hint = text("点击“创建分身”，选择应用即可创建分身。", 13, R.color.muted, false);
         hint.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -792,22 +898,77 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        if (requestCode == ADMIN_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                provisionWorkProfile();
+            } else {
+                Toast.makeText(this, "未激活设备管理，无法创建工作资料", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (requestCode == PROVISION_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                if (pendingAutoPackage != null) {
+                    final String pkg = pendingAutoPackage;
+                    final String label = pendingAutoLabel == null ? "应用" : pendingAutoLabel;
+                    new AlertDialog.Builder(this)
+                            .setTitle("工作资料已建好")
+                            .setMessage("接下来全自动：系统会把「" + label + "」装进工作资料，"
+                                    + "装好后回桌面「工作」分区或点桌面上的分身图标即可使用。")
+                            .setPositiveButton("继续", (dialog, which) ->
+                                    pushToProfile(WorkProfile.OP_INSTALL, pkg, label))
+                            .setCancelable(false)
+                            .show();
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("工作资料已创建")
+                        .setMessage("系统已经把木易多开装进了新的工作资料。\n\n下一步：\n"
+                                + "1. 回到桌面，切到「工作」分区的应用列表，打开木易多开；\n"
+                                + "2. 在那里面点“安装”，把主用户已装好的微信 / QQ 复制进去；\n"
+                                + "3. 之后从「工作」分区启动，就是第二份真实安装，能正常登录、同时收消息。")
+                        .setPositiveButton("知道了", null)
+                        .show();
+            } else {
+                Toast.makeText(this, "工作资料创建未完成（返回码 " + resultCode + "）",
+                        Toast.LENGTH_LONG).show();
+            }
+            refresh();
+            return;
+        }
+        if (requestCode == SAVE_LOG_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) writeLogFile(data.getData());
+            pendingLog = null;
+            pendingLogName = null;
+            return;
+        }
+        if (requestCode == EXPORT_APK_REQUEST) {
+            if (resultCode == RESULT_OK && data != null) writeExportedApk(data);
+            pendingExportPackage = null;
+            return;
+        }
         if (requestCode != PICK_APP_REQUEST || resultCode != RESULT_OK || data == null) return;
         String packageName = data.getStringExtra(AppPickerActivity.EXTRA_PACKAGE);
         String label = data.getStringExtra(AppPickerActivity.EXTRA_LABEL);
         if (packageName == null) return;
         String[] modes = {
-                "主用户空壳分身（推荐）",
-                "系统分身（工作资料 / 第二用户）",
-                "APK 重打包分身"
+                "空壳分身（按普通 APK 安装，一次安装确认）",
+                "系统分身（工作资料真实安装 · 微信 / QQ 用这个）",
+                "APK 重打包分身（独立安装 · 其他应用可见）"
         };
-        int[] selectedMode = {CREATE_SHELL};
+        int[] modeMap = {CREATE_SHELL, CREATE_SYSTEM, CREATE_APK};
+        int defaultMode = realInstallOnly(packageName) ? 1 : 0;
+        int[] selectedMode = {defaultMode};
+        AppCompatibility.Report compat = AppCompatibility.inspect(this, packageName);
         new AlertDialog.Builder(this)
-                .setTitle("选择分身方式")
-                .setMessage("主用户空壳分身会安装为普通应用，桌面、PackageManager 和 LSPosed 都能看到宿主包；原 APK 以原签名内嵌运行，支持同签名 Split APK。部分第三方加固仍可能不兼容当前安卓版本。\n\n未 Root 时会通过系统安装器安装，每个分身需要在弹窗中确认一次；系统分身/工作资料仍需要 Root。\n\n选择后点击“继续”。")
-                .setSingleChoiceItems(modes, CREATE_SHELL, (dialog, which) -> selectedMode[0] = which)
-                .setPositiveButton("继续", (dialog, which) ->
-                        createClone(packageName, label, selectedMode[0]))
+                .setTitle(compat.blocked() ? "该应用已知不支持分身" : "选择分身方式")
+                .setMessage("普通应用选「空壳分身」即可，和装普通 APK 一样，只需一次安装确认，不需要 Root。\n"
+                        + "系统分身是真实安装到独立空间，需要 Root。\n"
+                        + "微信 / QQ 必须用系统分身（需 Root），空壳容器会连续闪退到“安全模式”。"
+                        + compat.warning())
+                .setSingleChoiceItems(modes, defaultMode, (dialog, which) -> selectedMode[0] = which)
+                .setPositiveButton(compat.blocked() ? "仍要创建" : "继续", (dialog, which) ->
+                        createClone(packageName, label, modeMap[selectedMode[0]]))
                 .setNegativeButton("取消", null)
                 .show();
     }
@@ -835,6 +996,11 @@ public class MainActivity extends Activity {
         }
         if (mode < CREATE_SHELL || mode > CREATE_APK) {
             Toast.makeText(this, "请选择有效的分身方式", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (mode == CREATE_SYSTEM && !RootManager.isRootAvailable()) {
+            // 无 Root 时「系统分身」= 工作资料真实安装，不再要求 Root。
+            startAutoClone(packageName, label);
             return;
         }
         busy = true;
@@ -884,11 +1050,23 @@ public class MainActivity extends Activity {
                     progress.dismiss();
                     busy = false;
                     render(registry.snapshot());
-                    new AlertDialog.Builder(this)
+                    AlertDialog.Builder builder = new AlertDialog.Builder(this)
                             .setTitle("创建失败")
                             .setMessage(error.getMessage() == null ? error.toString() : error.getMessage())
-                            .setPositiveButton("知道了", null)
-                            .show();
+                            .setPositiveButton("知道了", null);
+                    if (mode == CREATE_SYSTEM) {
+                        // 真实安装失败时，给一条明确出路。
+                        builder.setPositiveButton("重试", (d, w) -> {
+                            busy = false;
+                            createClone(packageName, label, CREATE_SYSTEM);
+                        });
+                        builder.setNeutralButton("用手机自带分身", (d, w) -> {
+                            Toast.makeText(this, "请到系统设置 → 应用分身 / 应用双开 里开启「"
+                                    + (label == null ? packageName : label) + "」",
+                                    Toast.LENGTH_LONG).show();
+                        });
+                    }
+                    builder.show();
                 });
             }
         });
@@ -981,6 +1159,12 @@ public class MainActivity extends Activity {
 
     private void launch(CloneRegistry.Record record) {
         if (!record.isSystem()) {
+            if (realInstallOnly(record.sourcePackage)) {
+                // 早期版本给微信 / QQ 建过容器分身，点了只会闪退，直接引导到真实安装。
+                showRealInstallOnly(record.sourcePackage,
+                        record.label == null ? "该应用" : record.label);
+                return;
+            }
             startInstalledClone(record);
             return;
         }
@@ -1075,9 +1259,416 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle((label == null ? "分身" : label) + " · 闪退日志")
                 .setView(scroll)
-                .setPositiveButton("复制", (dialog, which) -> copyCrashLog(log))
+                .setPositiveButton("保存为文件", (dialog, which) -> startSaveLog(label, log))
+                .setNeutralButton("复制", (dialog, which) -> copyCrashLog(log))
                 .setNegativeButton("关闭", null)
                 .show();
+    }
+
+    /**
+     * 用系统的“创建文档”界面导出，不需要存储权限：用户自己在任何位置选一个文件名，
+     * 日志就落在那里，可以直接通过聊天工具发给开发者。
+     */
+    private void startSaveLog(String label, String log) {
+        if (log == null || log.isEmpty()) {
+            Toast.makeText(this, "没有可保存的日志", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingLog = log;
+        pendingLogName = "multispace-log-" + sanitizeFileName(label) + "-"
+                + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA)
+                .format(new java.util.Date()) + ".txt";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, pendingLogName);
+        try {
+            startActivityForResult(intent, SAVE_LOG_REQUEST);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "本机没有可用的文件保存界面，已改为复制", Toast.LENGTH_LONG).show();
+            pendingLog = null;
+            pendingLogName = null;
+            copyCrashLog(log);
+        }
+    }
+
+    private void writeLogFile(Uri uri) {
+        if (pendingLog == null) return;
+        if (uri == null) {
+            Toast.makeText(this, "没有选择保存位置，日志未写入", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new java.io.IOException("无法打开所选文件");
+            out.write(pendingLog.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            Toast.makeText(this, "日志已保存到文件", Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            Toast.makeText(this, "保存失败：" + error.getMessage() + "，可改用“复制”",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static String sanitizeFileName(String value) {
+        if (value == null || value.trim().isEmpty()) return "clone";
+        String cleaned = value.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "-");
+        return cleaned.length() > 24 ? cleaned.substring(0, 24) : cleaned;
+    }
+
+    // ---------------- 工作资料（免 Root 的真实安装克隆） ----------------
+
+    private void startWorkProfileFlow() {
+        if (WorkProfile.insideProfile(this)) {
+            setContentView(buildProfileHelperUi());
+            return;
+        }
+        if (WorkProfile.profile(this) != null) {
+            new AlertDialog.Builder(this)
+                    .setTitle("工作资料已存在")
+                    .setMessage("系统里已经有一个工作资料了。一台设备只能有一个，所以不能再建第二个。\n\n"
+                            + "请回到桌面，切到「工作」分区的应用列表，找到木易多开并打开；"
+                            + "在那里面点“安装”，把微信、QQ 复制进工作资料即可。\n\n"
+                            + "如果那个工作资料是别的应用（比如公司邮箱）创建的，需要先把它移除才能给木易多开用。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+            return;
+        }
+        if (!WorkProfile.adminActive(this)) {
+            try {
+                startActivityForResult(WorkProfile.adminIntent(this), ADMIN_REQUEST);
+            } catch (ActivityNotFoundException error) {
+                Toast.makeText(this, "本机没有设备管理界面，无法创建工作资料",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        provisionWorkProfile();
+    }
+
+    private void provisionWorkProfile() {
+        try {
+            startActivityForResult(WorkProfile.provisionIntent(this), PROVISION_REQUEST);
+        } catch (ActivityNotFoundException error) {
+            new AlertDialog.Builder(this)
+                    .setTitle("系统拒绝了创建请求")
+                    .setMessage("这台手机的系统没有放行工作资料创建（厂商裁剪时会出现）。\n\n"
+                            + "系统返回：" + error.getMessage())
+                    .setPositiveButton("重试", (dialog, which) -> provisionWorkProfile())
+                    .setNegativeButton("知道了", null)
+                    .show();
+        }
+    }
+
+    /** 工作资料内的界面：只做一件事——把主用户已安装的应用复制进来。 */
+    private View buildProfileHelperUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        Ui.safeInsets(root, 20, 16);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(
+                Ui.dp(this, 48), Ui.dp(this, 48));
+        logoParams.rightMargin = Ui.dp(this, 12);
+        logo.setLayoutParams(logoParams);
+        header.addView(logo);
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.addView(text("工作资料助手", 22, R.color.text, true));
+        TextView subtitle = text("独立的「工作」分区 · " + getString(R.string.version_label),
+                12, R.color.muted, false);
+        subtitle.setPadding(0, Ui.dp(this, 2), 0, 0);
+        titles.addView(subtitle);
+        header.addView(titles);
+        root.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout statusCard = Ui.card(this);
+        statusCard.addView(text("状态", 15, R.color.text, true));
+        TextView status = text(WorkProfile.statusText(this), 13, R.color.muted, false);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = Ui.dp(this, 8);
+        status.setLayoutParams(statusParams);
+        statusCard.addView(status);
+        TextView diagnostics = text(WorkProfile.diagnostics(this), 11, R.color.muted, false);
+        diagnostics.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams diagnosticsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        diagnosticsParams.topMargin = Ui.dp(this, 8);
+        diagnostics.setLayoutParams(diagnosticsParams);
+        statusCard.addView(diagnostics);
+        root.addView(statusCard);
+
+        LinearLayout appsCard = Ui.card(this);
+        appsCard.addView(text("把主用户里的应用装到这里", 15, R.color.text, true));
+        TextView hint = text("先点“安装”；被拒绝就回主用户“导出”安装包，再来这里选文件安装。", 12, R.color.muted, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = Ui.dp(this, 6);
+        hint.setLayoutParams(hintParams);
+        appsCard.addView(hint);
+        android.widget.Button pickApk = Ui.button(this, "选择 APK 文件安装（最稳）", false, false);
+        LinearLayout.LayoutParams pickParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickParams.topMargin = Ui.dp(this, 10);
+        pickApk.setLayoutParams(pickParams);
+        pickApk.setOnClickListener(v ->
+                startActivity(new Intent(this, ProfileInstallActivity.class)));
+        appsCard.addView(pickApk);
+        for (String[] target : WorkProfile.TARGETS) {
+            appsCard.addView(profileAppRow(target[0], target[1]));
+        }
+        root.addView(appsCard);
+
+        LinearLayout otherCard = Ui.card(this);
+        otherCard.addView(text("其他应用", 15, R.color.text, true));
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("输入包名，例如 com.eg.android.AlipayGphone");
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        input.setSingleLine(true);
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputParams.topMargin = Ui.dp(this, 8);
+        input.setLayoutParams(inputParams);
+        otherCard.addView(input);
+        android.widget.Button installOther = Ui.button(this, "安装这个包名", false, false);
+        LinearLayout.LayoutParams installOtherParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        installOtherParams.topMargin = Ui.dp(this, 10);
+        installOther.setLayoutParams(installOtherParams);
+        installOther.setOnClickListener(v -> {
+            String value = input.getText().toString().trim();
+            if (value.isEmpty()) {
+                Toast.makeText(this, "先输入包名", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            installIntoWorkProfile(value);
+        });
+        otherCard.addView(installOther);
+        root.addView(otherCard);
+
+        LinearLayout tipCard = Ui.card(this);
+        tipCard.addView(text("说明", 15, R.color.text, true));
+        TextView tips = text("· 工作资料与主用户完全隔离；\n"
+                + "· 只能多出一份实例；\n"
+                + "· 删除工作资料会连数据一起删；\n"
+                + "· 通知带「工作」标记，必要时在通知设置里放行。",
+                13, R.color.muted, false);
+        LinearLayout.LayoutParams tipsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tipsParams.topMargin = Ui.dp(this, 8);
+        tips.setLayoutParams(tipsParams);
+        tipCard.addView(tips);
+        root.addView(tipCard);
+
+        scroll.addView(root, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
+    private View profileAppRow(final String packageName, String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = Ui.dp(this, 12);
+        row.setLayoutParams(rowParams);
+
+        LinearLayout nameBox = new LinearLayout(this);
+        nameBox.setOrientation(LinearLayout.VERTICAL);
+        nameBox.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        nameBox.addView(text(label, 14, R.color.text, true));
+        TextView pkg = text(packageName, 11, R.color.muted, false);
+        pkg.setPadding(0, Ui.dp(this, 2), 0, 0);
+        nameBox.addView(pkg);
+        row.addView(nameBox);
+
+        android.widget.Button install = Ui.button(this, "安装", false, false);
+        install.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        install.setMinWidth(Ui.dp(this, 64));
+        install.setOnClickListener(v -> installIntoWorkProfile(packageName));
+        row.addView(install);
+
+        android.widget.Button launch = Ui.button(this, "启动", false, false);
+        launch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        launch.setMinWidth(Ui.dp(this, 64));
+        LinearLayout.LayoutParams launchParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        launchParams.leftMargin = Ui.dp(this, 8);
+        launch.setLayoutParams(launchParams);
+        launch.setOnClickListener(v -> launchInWorkProfile(packageName));
+        row.addView(launch);
+        return row;
+    }
+
+    /** 主用户里导出安装包，供工作资料内“选择 APK 文件安装”挑选。 */
+    private void exportApk(String packageName, String label) {
+        String source;
+        try {
+            source = getPackageManager().getApplicationInfo(packageName, 0).sourceDir;
+        } catch (Exception error) {
+            Toast.makeText(this, "主用户里没有安装「" + label + "」，先正常装一份", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (source == null || !new java.io.File(source).isFile()) {
+            Toast.makeText(this, "读不到「" + label + "」的安装包", Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingExportPackage = packageName;
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("application/vnd.android.package-archive");
+        create.putExtra(Intent.EXTRA_TITLE, label + "-" + packageName + ".apk");
+        try {
+            startActivityForResult(create, EXPORT_APK_REQUEST);
+        } catch (Exception error) {
+            Toast.makeText(this, "系统没有提供保存文件界面", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeExportedApk(Intent data) {
+        final String packageName = pendingExportPackage;
+        pendingExportPackage = null;
+        if (packageName == null || data == null || data.getData() == null) return;
+        final android.net.Uri target = data.getData();
+        final String source;
+        try {
+            source = getPackageManager().getApplicationInfo(packageName, 0).sourceDir;
+        } catch (Exception error) {
+            Toast.makeText(this, "读不到安装包", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new Thread(() -> {
+            String message;
+            try (java.io.InputStream in = new java.io.FileInputStream(source);
+                 java.io.OutputStream out = getContentResolver().openOutputStream(target)) {
+                if (out == null) throw new Exception("无法写入所选位置");
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) > 0) out.write(buffer, 0, read);
+                out.flush();
+                message = "安装包已保存。回到工作资料里点“选择 APK 文件安装”挑选它";
+            } catch (Exception error) {
+                message = "导出失败：" + (error.getMessage() == null ? error.toString() : error.getMessage());
+            }
+            final String result = message;
+            runOnUiThread(() -> Toast.makeText(this, result, Toast.LENGTH_LONG).show());
+        }).start();
+    }
+
+    private void installIntoWorkProfile(String packageName) {
+        String result = WorkProfile.installIntoProfile(this, packageName);
+        Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+        setContentView(buildProfileHelperUi());
+    }
+
+    private void launchInWorkProfile(String packageName) {
+        if (!WorkProfile.insideProfile(this)) {
+            pushToProfile(WorkProfile.OP_LAUNCH, packageName, "应用");
+            return;
+        }
+        Intent intent = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (intent == null) {
+            Toast.makeText(this, "工作资料里还没有这个应用，先点“安装”", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivity(intent);
+        } catch (Exception error) {
+            Toast.makeText(this, "启动失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** 微信、QQ 这类多进程 + 加固应用，进虚拟容器必然连续闪退（最后停在“安全模式”），只给真实安装。 */
+    private boolean realInstallOnly(String packageName) {
+        for (String[] target : WorkProfile.TARGETS) {
+            if (target[0].equals(packageName)) return true;
+        }
+        return false;
+    }
+
+    private void showRealInstallOnly(final String packageName, final String label) {
+        new AlertDialog.Builder(this)
+                .setTitle(label + " 只能用真实安装分身")
+                .setMessage("空壳容器跑不动「" + label + "」这类加固应用（会连续闪退到“安全模式”）。\n\n"
+                        + "真实安装不需要 Root：系统会弹窗让你确认一次，之后点桌面带角标的图标即可。")
+                .setPositiveButton("真实安装（免 Root）",
+                        (dialog, which) -> startAutoClone(packageName, label))
+                .setNeutralButton("用手机自带分身",
+                        (dialog, which) -> Toast.makeText(this,
+                                "请到系统设置 → 应用分身 / 应用双开 里开启「" + label + "」",
+                                Toast.LENGTH_LONG).show())
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 一键流程：Root 直接全自动；无 Root 一律先尝试工作资料真实安装（DualSpace 路线）。 */
+    private void startAutoClone(String packageName, String label) {
+        if (DeviceRoutes.hasRoot()) {
+            ProgressDialog progress = new ProgressDialog(this);
+            progress.setMessage("正在创建分身空间并安装「" + label + "」…");
+            progress.setCancelable(false);
+            progress.show();
+            executor.execute(() -> {
+                String message;
+                try {
+                    message = RootClone.run(packageName);
+                } catch (Throwable error) {
+                    message = "失败：" + (error.getMessage() == null ? error.toString()
+                            : error.getMessage());
+                }
+                final String result = message;
+                ui(() -> {
+                    progress.dismiss();
+                    Toast.makeText(this, result, Toast.LENGTH_LONG).show();
+                });
+            });
+            return;
+        }
+        // 不再预判“系统没有入口”而提前放弃：直接尝试真实安装链路，
+        // 每一步失败都会由系统的真实返回给出提示（探测可能误报，尝试才是事实）。
+        pendingAutoPackage = packageName;
+        pendingAutoLabel = label;
+        if (WorkProfile.profile(this) == null) {
+            if (!WorkProfile.adminActive(this)) {
+                try {
+                    startActivityForResult(WorkProfile.adminIntent(this), ADMIN_REQUEST);
+                } catch (ActivityNotFoundException error) {
+                    Toast.makeText(this, "本机没有设备管理界面", Toast.LENGTH_LONG).show();
+                }
+                return;
+            }
+            provisionWorkProfile();
+            return;
+        }
+        pushToProfile(WorkProfile.OP_INSTALL, packageName, label);
+    }
+
+    /** 向工作资料发一条指令：安装或启动。系统未转发时给出可操作的回退说明。 */
+    private void pushToProfile(String op, String packageName, String label) {
+        try {
+            startActivity(WorkProfile.bridgeIntent(op, packageName));
+            if (WorkProfile.OP_INSTALL.equals(op)) {
+                Toast.makeText(this, "已交给工作资料，正在自动安装「" + label + "」",
+                        Toast.LENGTH_LONG).show();
+            }
+        } catch (Throwable error) {
+            new AlertDialog.Builder(this)
+                    .setTitle("需要 Root 才能创建这个分身")
+                    .setMessage("「" + label + "」只能真实安装到独立空间（系统分身 / 工作资料），"
+                            + "这台设备未 Root，系统挡住了跨资料调用，免 Root 路线走不通。\n\n"
+                            + "要继续给「" + label + "」做分身，需要给手机 Root 后重试；"
+                            + "不想 Root 的话，只能改用手机自带的「应用分身」。\n"
+                            + "（普通应用请选「空壳分身」，不需要 Root。）")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        }
     }
 
     private void copyCrashLog(String log) {
@@ -1105,6 +1696,11 @@ public class MainActivity extends Activity {
 
     private void uninstall(CloneRegistry.Record record) {
         if (busy) return;
+        if (!record.isSystem() && !RootManager.isRootAvailable()) {
+            // 非 Root：直接拉起系统卸载界面并轮询结果，不再等安装会话（最长 2 分钟）。
+            quickUninstall(record);
+            return;
+        }
         busy = true;
         createButton.setEnabled(false);
         refreshButton.setEnabled(false);
@@ -1134,6 +1730,69 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** 免 Root 卸载：立刻打开系统卸载弹窗，之后每 300ms 查一次是否已消失，最慢 30 秒收尾。 */
+    private void quickUninstall(CloneRegistry.Record record) {
+        final String pkg = record.clonePackage;
+        busy = true;
+        createButton.setEnabled(false);
+        refreshButton.setEnabled(false);
+        Intent intent = new Intent(Intent.ACTION_UNINSTALL_PACKAGE);
+        intent.setData(Uri.parse("package:" + pkg));
+        intent.putExtra(Intent.EXTRA_RETURN_RESULT, true);
+        try {
+            startActivity(intent);
+        } catch (RuntimeException error) {
+            busy = false;
+            createButton.setEnabled(true);
+            refreshButton.setEnabled(true);
+            Toast.makeText(this, "打不开系统卸载界面：" + error.getMessage(),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, "请在系统弹窗中点“确定”即可卸载", Toast.LENGTH_SHORT).show();
+        executor.execute(() -> {
+            boolean removed = false;
+            long deadline = System.currentTimeMillis() + 30_000L;
+            while (System.currentTimeMillis() < deadline) {
+                if (!installed(pkg)) {
+                    removed = true;
+                    break;
+                }
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException interrupted) {
+                    return;
+                }
+            }
+            final boolean gone = removed;
+            ui(() -> {
+                busy = false;
+                createButton.setEnabled(true);
+                refreshButton.setEnabled(true);
+                if (gone) {
+                    registry.markUninstalled(pkg);
+                    render(registry.snapshot());
+                    Toast.makeText(this, "分身已卸载", Toast.LENGTH_SHORT).show();
+                } else {
+                    render(registry.snapshot());
+                    Toast.makeText(this, "系统还没完成卸载，卡片会保留，可再点一次卸载",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        });
+    }
+
+    private boolean installed(String packageName) {
+        try {
+            getPackageManager().getPackageInfo(packageName, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException absent) {
+            return false;
+        } catch (RuntimeException unknown) {
+            return true;
+        }
+    }
+
     private void ui(Runnable action) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
@@ -1154,7 +1813,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         if (!busy) refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        activityResumed = false;
     }
 
     @Override

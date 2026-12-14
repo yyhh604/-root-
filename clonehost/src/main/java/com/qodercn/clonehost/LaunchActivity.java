@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.util.TypedValue;
@@ -38,14 +40,19 @@ import com.qodercn.multispace.clonehost.R;
 import top.niunaijun.blackbox.entity.pm.InstallResult;
 
 public final class LaunchActivity extends Activity {
+    private static final int SAVE_LOG_REQUEST = 9001;
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private CloneHostApplication application;
     private TextView status;
     private ProgressBar progress;
     private Button retry;
+    private Button saveLog;
     private volatile boolean running;
     private volatile boolean destroyed;
     private volatile int launchAttempt;
+    private String lastFailure = "";
+    private String pendingReport;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -106,6 +113,18 @@ public final class LaunchActivity extends Activity {
         retry.setLayoutParams(retryParams);
         root.addView(retry);
 
+        saveLog = new Button(this);
+        saveLog.setText("保存日志到文件");
+        saveLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        saveLog.setAllCaps(false);
+        saveLog.setVisibility(View.GONE);
+        saveLog.setOnClickListener(view -> exportLog());
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        saveParams.topMargin = dp(12);
+        saveLog.setLayoutParams(saveParams);
+        root.addView(saveLog);
+
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(root, new ScrollView.LayoutParams(
@@ -118,6 +137,9 @@ public final class LaunchActivity extends Activity {
         running = true;
         int attempt = ++launchAttempt;
         retry.setVisibility(View.GONE);
+        saveLog.setVisibility(View.GONE);
+        lastFailure = "";
+        StartupTrace.record("开始第 " + attempt + " 次启动");
         progress.setVisibility(View.VISIBLE);
         progress.setIndeterminate(true);
         status.setText("正在准备运行环境");
@@ -127,6 +149,7 @@ public final class LaunchActivity extends Activity {
             long started = System.currentTimeMillis();
             try {
                 String sourcePackage = application.sourcePackage();
+                StartupTrace.record("原应用包名: " + sourcePackage);
                 // Tapping the launcher icon again re-enters this activity while the
                 // clone is already on screen; re-running the launch would restart the
                 // guest and arm a watchdog with no new activity to wait for.
@@ -410,6 +433,7 @@ public final class LaunchActivity extends Activity {
     }
 
     private void updateStatus(String message) {
+        StartupTrace.record(message);
         ui(() -> {
             if (!destroyed) status.setText(message);
         });
@@ -419,8 +443,11 @@ public final class LaunchActivity extends Activity {
         if (destroyed) return;
         progress.setVisibility(View.GONE);
         retry.setVisibility(View.VISIBLE);
+        saveLog.setVisibility(View.VISIBLE);
         String crash = lastCrash();
-        status.setText("启动失败\n\n" + detail + (crash.isEmpty() ? "" : "\n\n崩溃信息：\n" + crash));
+        lastFailure = "启动失败\n\n" + detail + (crash.isEmpty() ? "" : "\n\n崩溃信息：\n" + crash);
+        StartupTrace.record("启动失败: " + detail);
+        status.setText(lastFailure);
         status.setTextColor(Color.rgb(176, 42, 48));
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
     }
@@ -485,6 +512,65 @@ public final class LaunchActivity extends Activity {
             return builder.toString().trim();
         } catch (IOException error) {
             return "";
+        }
+    }
+
+    /**
+     * 把启动日志导出成 txt。走系统“创建文档”，不申请任何存储权限，用户在哪儿存都行，
+     * 存完直接发给开发者即可，避免“只能复制一大段、发出去还丢行”。
+     */
+    private void exportLog() {
+        String report;
+        try {
+            report = StartupTrace.report(this, lastFailure);
+        } catch (Throwable error) {
+            report = lastFailure;
+        }
+        if (report == null || report.isEmpty()) report = lastFailure;
+        pendingReport = report;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, suggestedLogName());
+        try {
+            startActivityForResult(intent, SAVE_LOG_REQUEST);
+        } catch (Throwable error) {
+            pendingReport = null;
+            android.widget.Toast.makeText(this, "本机没有可用的文件保存界面",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String suggestedLogName() {
+        String packageName = "clone";
+        try {
+            packageName = application.sourcePackage();
+        } catch (Throwable ignored) {
+            // 元数据读不到时用占位名，日志正文里会写明原因。
+        }
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.CHINA)
+                .format(new java.util.Date());
+        return "multispace-" + packageName + "-" + stamp + ".txt";
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != SAVE_LOG_REQUEST) return;
+        String report = pendingReport;
+        pendingReport = null;
+        if (resultCode != RESULT_OK || data == null || report == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new IOException("无法打开所选文件");
+            out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            android.widget.Toast.makeText(this, "日志已保存为文件",
+                    android.widget.Toast.LENGTH_LONG).show();
+        } catch (Exception error) {
+            android.widget.Toast.makeText(this, "保存失败：" + error.getMessage(),
+                    android.widget.Toast.LENGTH_LONG).show();
         }
     }
 

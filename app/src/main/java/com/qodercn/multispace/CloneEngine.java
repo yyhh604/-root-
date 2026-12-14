@@ -25,7 +25,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 final class CloneEngine {
-    static final int SHELL_HOST_VERSION_CODE = 12;
+    static final int SHELL_HOST_VERSION_CODE = 15;
 
     interface Progress {
         void update(String message, int percent);
@@ -490,6 +490,7 @@ final class CloneEngine {
     }
 
     String readCrashLog(String clonePackage) throws Exception {
+        if (!RootManager.isRootAvailable()) return localCrashLog(clonePackage);
         RootManager.requireRoot();
         RootManager.Result crash = RootManager.run("logcat -d -b crash -t 500", 131_072);
         RootManager.Result main = RootManager.run("logcat -d -b main -t 5000", 131_072);
@@ -506,6 +507,40 @@ final class CloneEngine {
                 + "\n\n=== Crash 缓冲区 ===\n" + crashText
                 + "\n\n=== 主日志中的相关内容 ===\n"
                 + (related.isEmpty() ? "（未找到匹配行）" : tail(related, 16_000));
+    }
+
+    /**
+     * 未 Root 时读不到系统 logcat，硬报“无法读取系统日志”对用户毫无帮助。
+     * 这里改为输出管理器自己能确定的设备与分身信息，并告诉用户去分身里导出自带日志。
+     */
+    private String localCrashLog(String clonePackage) {
+        String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA)
+                .format(new java.util.Date());
+        StringBuilder builder = new StringBuilder();
+        builder.append("分身包名: ").append(clonePackage).append('\n');
+        builder.append("采集时间: ").append(time).append('\n');
+        builder.append("Root 状态: 未取得，无法读取系统 logcat / tombstone\n\n");
+        builder.append("=== 设备信息 ===\n");
+        builder.append("机型: ").append(android.os.Build.MANUFACTURER).append(' ')
+                .append(android.os.Build.MODEL).append('\n');
+        builder.append("系统: Android ").append(android.os.Build.VERSION.RELEASE)
+                .append("（API ").append(android.os.Build.VERSION.SDK_INT).append("）\n");
+        builder.append("ABI: ").append(java.util.Arrays.toString(android.os.Build.SUPPORTED_ABIS))
+                .append('\n');
+        try {
+            builder.append("页大小: ")
+                    .append(android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE))
+                    .append(" 字节\n");
+        } catch (Throwable ignored) {
+            builder.append("页大小: 未知\n");
+        }
+        builder.append('\n').append("=== 想拿到真正的崩溃原因，请这样做 ===\n");
+        builder.append("1. 在桌面上点开这个分身，等它出现“启动失败”；\n");
+        builder.append("2. 点失败页上的“保存日志”→ 选一个位置保存；\n");
+        builder.append("3. 把保存出来的 txt 发出来即可，里面含内核初始化、内嵌包安装、\n");
+        builder.append("   启动、崩溃与设备信息，足以定位问题。\n\n");
+        builder.append("Root 设备上点“日志”会直接抓 logcat 与 tombstone。\n");
+        return builder.toString();
     }
 
     private static String relatedLog(String output, String clonePackage) {
